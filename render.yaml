@@ -1,0 +1,33 @@
+# Render Blueprint: New > Blueprint in the Render dashboard, then pick this repository.
+# Creates the website and its free Postgres database together.
+#
+# REGION: the website and database must be in the same region (they talk over Render's
+# private network, which is what makes it fast). Pick the one closest to where the auction
+# happens: oregon, ohio, virginia, frankfurt or singapore. It can't be changed later.
+
+databases:
+  - name: auction-db
+    plan: free # 1 GB, expires 30 days after it is created
+    region: singapore
+    postgresMajorVersion: "17"
+    databaseName: auction
+    user: auction
+    ipAllowList: [] # only the website can connect; nothing from the internet
+
+services:
+  - type: web
+    name: player-auction
+    runtime: docker
+    plan: free
+    region: singapore # keep the same as the database
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ADMIN_PASSWORD # the password for the Admin page; Render asks for it
+        sync: false
+      - key: DATABASE_URL # the database's private address, filled in by Render
+        fromDatabase:
+          name: auction-db
+          property: connectionString
+      - key: SECRET_KEY # keeps the admin signed in across restarts
+        generateValue: true
