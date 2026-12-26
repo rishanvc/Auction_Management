@@ -98,6 +98,8 @@ export function TeamChip({ team }) {
 
 export function StatusTag({ player, team }) {
   if (player.status === "sold") return <TeamChip team={team} />;
+  if (player.iconic) return <span className="tag tag-iconic">Iconic</span>;
+  if (player.emergency) return <span className="tag tag-emergency">Emergency player</span>;
   if (player.status === "unsold") return <span className="tag tag-unsold">Unsold</span>;
   return <span className="tag">Waiting</span>;
 }
@@ -154,19 +156,6 @@ export function GavelIcon({ className = "" }) {
       <path d="m8 8 6-6" />
       <path d="m9 7 8 8" />
       <path d="m21 11-8-8" />
-    </svg>
-  );
-}
-
-export function SpeakerIcon({ on, className = "" }) {
-  return (
-    <svg className={`icon ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M11 5 6 9H2v6h4l5 4V5Z" fill="currentColor" />
-      {on ? (
-        <path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />
-      ) : (
-        <path d="m22 9-6 6M16 9l6 6" />
-      )}
     </svg>
   );
 }
@@ -236,6 +225,16 @@ export function OfflineBanner({ offline }) {
 }
 
 /** A short message at the bottom of the screen. Returns [element to render, notify(text, kind)]. */
+/** "7/10" until the team has the players it needs, then just the number. */
+export function SquadCount({ team }) {
+  return (
+    <>
+      {team.squad.length}
+      {team.min > 0 && team.squad.length <= team.min && <small className="of-min">/{team.min}</small>}
+    </>
+  );
+}
+
 export function useToast() {
   const [toast, setToast] = useState(null);
   const notify = useCallback((text, kind = "ok") => setToast({ text, kind, id: Date.now() }), []);

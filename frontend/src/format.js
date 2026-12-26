@@ -19,6 +19,11 @@ export function money(amount, currency = "") {
   return withCurrency(formatter(currency, false).format(amount), currency);
 }
 
+/** What a team paid. Iconic players cost nothing: they came by draw. */
+export function paid(player, currency = "", format = money) {
+  return player.iconic ? "Iconic" : format(player.sold_price, currency);
+}
+
 export function shortMoney(amount, currency = "") {
   if (amount == null) return "—";
   // Small amounts stay exact: "1,990", not "1.99K".

@@ -1,9 +1,10 @@
 // The auctioneer's controls on the Live screen. Only shown on a device signed in as admin.
 import { useEffect, useRef, useState } from "react";
 import { api, setToken } from "../api";
+import { PositionBadge } from "../components";
 import { money } from "../format";
 
-/** Sign in without leaving the Live screen. */
+/** Sign in without leaving the Live screen. `onClose` gets true once signed in. */
 export function ControlsSignIn({ message, onClose }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -16,7 +17,7 @@ export function ControlsSignIn({ message, onClose }) {
     try {
       const { token } = await api("/login", { method: "POST", json: { password }, as: null });
       setToken(token);
-      onClose();
+      onClose(true);
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -46,7 +47,7 @@ export function ControlsSignIn({ message, onClose }) {
         <button className="btn btn-gold btn-small" disabled={busy || !password}>
           {busy ? "Checking…" : "Show controls"}
         </button>
-        <button type="button" className="btn btn-ghost btn-small" onClick={onClose}>
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => onClose()}>
           Cancel
         </button>
       </div>
@@ -54,9 +55,10 @@ export function ControlsSignIn({ message, onClose }) {
   );
 }
 
-/** Pops up above the team that won the bid: type the final amount and sell. */
-export function SellPopup({ sale, player, currency }) {
-  const { team, price, setPrice, cancel, amount, priceOk, overBudget, canSell, sell } = sale;
+/** Pops up above a team. While bidding on `player` it sells them to that team; it can also sell one of the team's players back. */
+export function TeamPopup({ sale, player, currency }) {
+  const { team, cancel } = sale;
+  const [back, setBack] = useState(!player);
   const box = useRef(null);
 
   // Escape, or a click anywhere except another team, closes it.
@@ -71,38 +73,92 @@ export function SellPopup({ sale, player, currency }) {
     };
   }, [cancel]);
 
+  return (
+    <div ref={box} className="sell-popup" role="dialog" aria-label={back ? `Sell back a player from ${team.name}` : `Sell ${player.name} to ${team.name}`}>
+      {back ? (
+        <SellBackList sale={sale} currency={currency} onDone={player ? () => setBack(false) : cancel} />
+      ) : (
+        <SellForm sale={sale} player={player} currency={currency} onSellBack={() => setBack(true)} />
+      )}
+    </div>
+  );
+}
+
+/** For a team short of money: give one player up, get the price back. */
+function SellBackList({ sale, currency, onDone }) {
+  const { team, busy, sellBack } = sale;
+  return (
+    <>
+      <div className="sell-to">
+        <small>Sell back a player from</small>
+        <b>{team.name}</b>
+      </div>
+      <SellBackPlayers team={team} currency={currency} busy={busy} onSell={async (p) => (await sellBack(p)) && onDone()} />
+    </>
+  );
+}
+
+/** The team's players, dearest first, each with its Sell back button. */
+export function SellBackPlayers({ team, currency, busy, onSell }) {
+  return (
+    <ul className="give-list">
+      {team.canGive.map((p) => (
+        <li key={p.id}>
+          <PositionBadge position={p.position} />
+          <div className="queue-name">
+            {p.name}
+            <small>{money(p.sold_price, currency)}</small>
+          </div>
+          <ConfirmButton small label="Sell back" sureLabel="Sure?" onConfirm={() => onSell(p)} disabled={busy} />
+        </li>
+      ))}
+      {team.canGive.length === 0 && <li className="muted">No players to sell back.</li>}
+    </ul>
+  );
+}
+
+function SellForm({ sale, player, currency, onSellBack }) {
+  const { team, price, setPrice, amount, priceOk, overBudget, barred, belowBase, canSell, sell } = sale;
   let hint = "";
-  if (price && !priceOk) hint = "That isn't an amount";
+  if (barred) hint = "They sold this player back, so they can't buy again";
+  else if (price && !priceOk) hint = "That isn't an amount";
+  else if (belowBase) hint = `Must be ${money(player.base_price, currency)} or more`;
   else if (overBudget) hint = `Only ${money(team.left, currency)} left`;
-  else if (priceOk && amount < player.base_price) hint = `Below the base price of ${money(player.base_price, currency)}`;
   else if (priceOk && /[a-z]/i.test(price)) hint = `= ${money(amount, currency)}`;
 
   return (
-    <form ref={box} className="sell-popup" onSubmit={sell} role="dialog" aria-label={`Sell ${player.name} to ${team.name}`}>
+    <form onSubmit={sell}>
       <div className="sell-to">
         <small>Sell {player.name} to</small>
         <b>{team.name}</b>
       </div>
-      <div className="sell-row">
-        <label className="price-input">
-          {currency && <span>{currency}</span>}
-          <input
-            autoFocus
-            aria-label="Final amount"
-            inputMode="decimal"
-            autoComplete="off"
-            placeholder="Amount"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-          />
-        </label>
-        <button className="btn btn-sell" disabled={!canSell}>
-          Sell
-        </button>
-      </div>
-      <small className={`sell-hint ${(price && !priceOk) || overBudget ? "error-text" : ""}`} role="status">
+      {!barred && (
+        <div className="sell-row">
+          <label className="price-input">
+            {currency && <span>{currency}</span>}
+            <input
+              autoFocus
+              aria-label="Final amount"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="Amount"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+            />
+          </label>
+          <button className="btn btn-sell" disabled={!canSell}>
+            Sell
+          </button>
+        </div>
+      )}
+      <small className={`sell-hint ${barred || (price && !priceOk) || belowBase || overBudget ? "error-text" : ""}`} role="status">
         {hint}
       </small>
+      {team.canGive.length > 0 && (
+        <button type="button" className={`btn btn-small ${overBudget || team.mustSell ? "btn-gold" : "btn-ghost"}`} onClick={onSellBack}>
+          Sell back a player
+        </button>
+      )}
     </form>
   );
 }
@@ -114,15 +170,15 @@ export function NoBidActions({ sale }) {
       <button className="btn btn-small btn-ghost" onClick={sale.markUnsold} disabled={sale.busy}>
         Unsold
       </button>
-      <button className="btn btn-small btn-ghost" onClick={() => sale.next()} disabled={sale.busy || !sale.waiting.length}>
+      <button className="btn btn-small btn-ghost" onClick={sale.next} disabled={sale.busy || !sale.waiting.length}>
         Skip →
       </button>
     </div>
   );
 }
 
-/** Undo needs a second click. (A pop-up question would throw the projector out of full screen.) */
-function UndoButton({ onUndo, disabled }) {
+/** Needs a second click. (A pop-up question would throw the projector out of full screen.) */
+export function ConfirmButton({ label, sureLabel, onConfirm, disabled, small }) {
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;
@@ -130,8 +186,11 @@ function UndoButton({ onUndo, disabled }) {
     return () => clearTimeout(timer);
   }, [sure]);
   return (
-    <button className={`btn ${sure ? "btn-danger" : "btn-ghost"}`} onClick={() => (sure ? onUndo() : setSure(true))} disabled={disabled}>
-      {sure ? "Click again to undo" : "Undo sale"}
+    <button type="button" className={`btn ${small ? "btn-small" : ""} ${sure ? "btn-danger" : "btn-ghost"}`} onClick={() => {
+        if (sure) onConfirm();
+        setSure(!sure);
+      }} disabled={disabled}>
+      {sure ? sureLabel : label}
     </button>
   );
 }
@@ -142,14 +201,9 @@ export function NextActions({ sale, player }) {
   return (
     <div className="next-actions">
       {waiting.length > 0 ? (
-        <>
-          <button className="btn btn-primary btn-next" onClick={() => next()} disabled={busy}>
-            Next player →
-          </button>
-          <button className="btn" onClick={() => next(true)} disabled={busy}>
-            Random
-          </button>
-        </>
+        <button className="btn btn-primary btn-next" onClick={next} disabled={busy}>
+          Next player →
+        </button>
       ) : (
         <>
           {unsold.length > 0 && (
@@ -164,7 +218,14 @@ export function NextActions({ sale, player }) {
           )}
         </>
       )}
-      {player?.status === "sold" && <UndoButton onUndo={() => undo(player)} disabled={busy} />}
+      {!player && sale.toDraw > 0 && (
+        <button className="btn btn-gold btn-next" onClick={sale.openIconic} disabled={busy}>
+          Iconic draw
+        </button>
+      )}
+      {player?.status === "sold" && (
+        <ConfirmButton label="Undo sale" sureLabel="Click again to undo" onConfirm={() => undo(player)} disabled={busy} />
+      )}
       {player?.status === "unsold" && (
         <button className="btn btn-ghost" onClick={() => show(player.id)} disabled={busy}>
           Reopen bidding

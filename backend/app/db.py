@@ -4,7 +4,7 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, LargeBinary, String, Text, create_engine, inspect, text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, LargeBinary, String, Text, create_engine, false, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from .config import DATABASE_URL, IS_SQLITE
@@ -45,10 +45,27 @@ class Player(Base):
     base_price: Mapped[int] = mapped_column(BigInteger, default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
     photo_url: Mapped[str] = mapped_column(Text, default="")
+    # Iconic players are never auctioned: a draw gives each one to a random team, for free.
+    iconic: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Emergency players are only listed: never auctioned, never drawn.
+    emergency: Mapped[bool] = mapped_column(default=False, server_default=false())
+    turn: Mapped[int | None]  # place within their position; None = after the numbered ones
+    skips: Mapped[int] = mapped_column(default=0, server_default="0")  # higher comes up later; -1 = sold back, so next
     status: Mapped[str] = mapped_column(String(10), default="available")  # available | sold | unsold
     team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"))
     sold_price: Mapped[int | None] = mapped_column(BigInteger)
     sold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SellBack(Base):
+    """A player a team gave up to get its money back. That team can't buy them again."""
+
+    __tablename__ = "sell_backs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"))
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    price: Mapped[int] = mapped_column(BigInteger)  # what the team paid, and got back
+    sold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when it bought them, for undo
 
 
 class Photo(Base):
@@ -68,6 +85,8 @@ class Auction(Base):
     title: Mapped[str] = mapped_column(String(80))
     currency: Mapped[str] = mapped_column(String(8), default="")
     current_player_id: Mapped[int | None]
+    iconic_draw: Mapped[bool] = mapped_column(default=False, server_default=false())  # the draw is on screen
+    squad_min: Mapped[int] = mapped_column(default=10, server_default="10")  # players each team needs; 0 = no minimum
 
 
 DEFAULT_TEAMS = [("#D3222F", 1), ("#1D4FD7", 2), ("#F5B800", 3), ("#6C2BA8", 4)]
@@ -77,6 +96,13 @@ DEFAULT_TEAMS = [("#D3222F", 1), ("#1D4FD7", 2), ("#F5B800", 3), ("#6C2BA8", 4)]
 # never changes existing ones, so older databases get these added here.
 NEW_COLUMNS = {
     "teams": {"password_hash": "VARCHAR(200)", "photo_url": "TEXT NOT NULL DEFAULT ''"},
+    "players": {
+        "iconic": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "emergency": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "turn": "INTEGER",
+        "skips": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "auction": {"iconic_draw": "BOOLEAN NOT NULL DEFAULT FALSE", "squad_min": "INTEGER NOT NULL DEFAULT 10"},
 }
 
 

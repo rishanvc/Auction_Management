@@ -503,7 +503,8 @@ textarea.input {
   margin-bottom: 1rem;
 }
 
-.field > span {
+.field > span,
+.kinds legend {
   font-family: var(--font-display);
   font-size: 0.95rem;
   font-weight: 700;
@@ -987,6 +988,14 @@ textarea.input {
   --glow: rgba(230, 150, 100, 0.4);
 }
 
+.fut.tier-emergency {
+  --pos-ink: #ffd0d0;
+  --ink: #fff1f1;
+  --frame: linear-gradient(135deg, #ffb4b4, #e11d2e 35%, #ff8a8a 55%, #8f0f1c);
+  --face: radial-gradient(130% 85% at 30% 8%, #ff7b7b 0%, #c81e2d 38%, #7a0f1a 75%, #3b060c 100%);
+  --glow: rgba(255, 70, 85, 0.55);
+}
+
 .fut.tier-special {
   --pos-ink: #c9f8ff;
   --ink: #f5f0ff;
@@ -1029,8 +1038,9 @@ textarea.input {
 
 .broadcast-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1.2rem;
+  gap: 0.6rem 1.2rem;
   padding: 0.7rem clamp(1rem, 3vw, 2rem);
   font-family: var(--font-display);
   text-transform: uppercase;
@@ -1065,14 +1075,15 @@ textarea.input {
   }
 }
 
-.lot {
+.bar-left {
   font-size: 1.35rem;
   font-weight: 800;
   letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
-.lot b {
-  color: var(--gold);
+.bar-left b {
+  color: var(--pitch);
 }
 
 .bar-progress {
@@ -1108,9 +1119,22 @@ textarea.input {
   font-size: 1.25rem;
 }
 
-.bar-actions {
+.bar-space {
+  flex: 1;
+}
+
+.bar-actions,
+.draw-tools {
   display: flex;
   gap: 0.5rem;
+}
+
+.draw-tools .btn {
+  height: 40px;
+  padding-block: 0;
+  font-family: var(--font-body);
+  text-transform: none;
+  white-space: nowrap;
 }
 
 :root:fullscreen .bar-actions {
@@ -1257,6 +1281,16 @@ textarea.input {
   text-transform: uppercase;
   box-shadow: 0 0 0 0.05em var(--team), 0 0.15em 0.4em rgba(0, 0, 0, 0.6);
   animation: stamp-in 0.55s var(--ease-back) both;
+}
+
+.card-stamp.is-iconic {
+  font-size: calc(var(--card-w) * 0.19);
+}
+
+.card-stamp.is-emergency {
+  --team: #d3162a;
+  --on-team: #fff;
+  font-size: calc(var(--card-w) * 0.145);
 }
 
 .card-stamp.is-unsold {
@@ -1834,6 +1868,12 @@ textarea.input {
   animation: tile-pop 0.8s var(--ease-back);
 }
 
+/* While a draw spins, the light jumps from team to team. */
+.team-strip.is-spinning .team-tile {
+  transition-duration: 70ms;
+  animation: none;
+}
+
 @keyframes tile-pop {
   40% {
     scale: 1.06;
@@ -2217,8 +2257,616 @@ textarea.input {
 }
 
 /* =========================================================
+   Iconic draw (Live screen)
+   ========================================================= */
+
+.iconic {
+  --team: #a78bfa; /* violet until a team is lit up */
+  --light: var(--team);
+  position: relative;
+  z-index: 2; /* cards fly over the team tiles */
+  flex: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(0.8rem, 2.6vh, 2rem);
+  min-height: 0;
+  padding: 0 clamp(1rem, 4vw, 4rem) 1.6vh;
+  text-align: center;
+}
+
+.iconic > :not(.draw-sky, .draw-flash) {
+  position: relative;
+}
+
+/* No scroll bars flashing up while a card flies. Phones still need to scroll down. */
+.display:has(.iconic) {
+  overflow-x: clip;
+}
+
+@media (min-width: 961px) {
+  html:has(.iconic) {
+    overflow: hidden;
+  }
+}
+
+/* Behind everything: turning light and rising sparks. */
+.draw-sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
+}
+
+.draw-rays {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(130vw, 130vh);
+  aspect-ratio: 1;
+  margin: calc(max(130vw, 130vh) / -2);
+  border-radius: 50%;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--light) 30%, transparent) 0 6deg, transparent 6deg 18deg);
+  mask-image: radial-gradient(circle, #000 4%, transparent 60%);
+  animation: roll 50s linear infinite;
+}
+
+.is-turn .draw-rays {
+  left: clamp(200px, 21vw, 420px); /* behind the big card */
+}
+
+.ember {
+  position: absolute;
+  bottom: -2%;
+  width: var(--size);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--light) 45%, #fff);
+  box-shadow: 0 0 10px 2px var(--light);
+  animation: ember var(--time) linear var(--wait) infinite;
+}
+
+@keyframes ember {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(30px, -62vh) scale(0.3);
+  }
+}
+
+/* ---- Before and after: all the cards in a row ---- */
+
+.iconic-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 6.4vh, 4.6rem);
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+  background: linear-gradient(100deg, #7df9ff, #c4b5fd 25%, #f9a8d4 45%, #ffd76a 60%, #7df9ff);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 7s linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -250% 0;
+  }
+}
+
+.iconic-cards {
+  /* As big as the height allows, but always all in one row. */
+  --card-w: min(var(--by-height, 20vh), ((100vw - 10rem) / var(--n) - 1.5rem) / 1.2);
+  --cell-w: max(var(--card-w) * 1.2, min(215px, (100vw - 10rem) / var(--n) - 1.5rem)); /* room for long team names */
+  --gap: clamp(1rem, 2.4vw, 3rem);
+  display: flex;
+  justify-content: center;
+  gap: var(--gap);
+  perspective: 1400px;
+}
+
+:root:fullscreen .iconic {
+  --by-height: 26vh; /* no menu bar */
+}
+
+.iconic-cell {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.5rem;
+  width: var(--cell-w);
+  animation: rise 0.6s var(--ease-out) both;
+  animation-delay: calc(var(--i) * 110ms);
+}
+
+.iconic-card {
+  animation: float 5s ease-in-out calc(var(--i) * -1.25s) infinite;
+}
+
+.iconic-cell .fut {
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 16px var(--team));
+}
+
+.iconic-name {
+  max-width: 100%;
+  margin-top: 0.2rem;
+  font-family: var(--font-display);
+  font-size: clamp(1rem, 2.6vh, 1.6rem);
+  font-weight: 800;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.iconic-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  height: clamp(44px, 6.4vh, 62px);
+  padding: 0 0.6rem;
+  border-radius: 12px;
+  font-size: clamp(0.95rem, 2vh, 1.25rem);
+  line-height: 1.2;
+}
+
+.is-won .iconic-slot {
+  background: var(--team);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--team) 60%, transparent);
+  color: var(--on-team);
+}
+
+.iconic-slot b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.iconic-slot .crest-sm {
+  width: clamp(32px, 5vh, 44px);
+}
+
+.draw-go {
+  padding: 0.5rem clamp(2.6rem, 5vw, 4.5rem);
+  border-radius: 16px;
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 4.4vh, 2.6rem);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  animation: draw-go 1.8s ease-in-out infinite;
+}
+
+@keyframes draw-go {
+  50% {
+    box-shadow: 0 0 0 10px rgba(255, 201, 64, 0.14), 0 0 60px rgba(255, 201, 64, 0.65);
+    transform: scale(1.05);
+  }
+}
+
+/* 3, 2, 1: the cards slide together and are shuffled like a pack. */
+.is-shuffling .iconic-cell:not(.is-won) {
+  --home: calc(((var(--n) - 1) / 2 - var(--i)) * (var(--cell-w) + var(--gap)));
+  animation: shuffle 2.4s var(--ease-out) both;
+}
+
+.is-shuffling .iconic-cell.is-won,
+.is-shuffling ~ .draw-go {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.3s;
+}
+
+.is-shuffling .iconic-name,
+.is-shuffling .iconic-slot {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+@keyframes shuffle {
+  25%,
+  100% {
+    transform: translateX(var(--home)) rotate(calc(var(--side) * 5deg));
+  }
+  40%,
+  70% {
+    transform: translateX(calc(var(--home) + var(--side) * var(--card-w) * 0.7)) rotate(calc(var(--side) * 14deg));
+  }
+  55%,
+  85% {
+    transform: translateX(calc(var(--home) - var(--side) * var(--card-w) * 0.7)) rotate(calc(var(--side) * -14deg));
+  }
+}
+
+.draw-count {
+  position: absolute !important;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+}
+
+.draw-count b {
+  grid-area: 1 / 1;
+  font-family: var(--font-display);
+  font-size: min(58vh, 60vw);
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 30px rgba(255, 201, 64, 0.9), 0 0 120px rgba(255, 201, 64, 0.8), 0 10px 40px rgba(0, 0, 0, 0.8);
+  animation: count 0.8s var(--ease-out) calc(var(--i) * 0.8s) both;
+}
+
+@keyframes count {
+  0% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+  30%,
+  70% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* After the show the cards turn over, one after the other. */
+.is-finale .iconic-cell {
+  animation: turn-over 0.9s var(--ease-back) both;
+  animation-delay: calc(var(--i) * 160ms);
+}
+
+@keyframes turn-over {
+  from {
+    opacity: 0;
+    transform: translateY(30px) rotateY(-180deg) scale(0.7);
+  }
+}
+
+/* ---- One player's turn ---- */
+
+.iconic.is-turn {
+  align-content: stretch;
+  grid-template-rows: minmax(0, 1fr);
+  padding: 1vh clamp(1.5rem, 6vw, 8rem) 2.5vh;
+}
+
+.draw-turn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 6rem);
+  width: 100%;
+  text-align: left;
+}
+
+.draw-turn.is-reveal {
+  animation: shake 0.5s linear;
+}
+
+@keyframes shake {
+  20% {
+    transform: translate(-9px, 5px);
+  }
+  40% {
+    transform: translate(8px, -6px);
+  }
+  60% {
+    transform: translate(-5px, -3px);
+  }
+  80% {
+    transform: translate(3px, 3px);
+  }
+}
+
+.draw-card {
+  --card-w: clamp(170px, min(24vw, 36vh), 440px);
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  perspective: 1200px;
+  will-change: transform;
+}
+
+/* The glow behind the card takes each team's colour as the reel passes it. */
+.draw-card::before {
+  content: "";
+  position: absolute;
+  inset: -45%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--light), transparent 65%);
+  opacity: 0.55;
+}
+
+.draw-card-face {
+  position: relative;
+  animation: card-drop 1.1s var(--ease-out) both;
+}
+
+@keyframes card-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-45vh) rotateY(-540deg) scale(1.6);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(0) rotateY(12deg) scale(0.97);
+  }
+}
+
+.is-spin .draw-card-face {
+  animation: card-hum 0.22s ease-in-out infinite alternate;
+}
+
+@keyframes card-hum {
+  from {
+    transform: rotate(-0.9deg);
+  }
+  to {
+    transform: rotate(0.9deg) scale(1.02);
+  }
+}
+
+.is-reveal .draw-card-face {
+  animation: card-spin 1.2s var(--ease-out) both;
+}
+
+.is-fly .draw-card-face {
+  animation: none;
+}
+
+@keyframes card-spin {
+  from {
+    transform: rotateY(0) scale(0.85);
+  }
+  45% {
+    transform: rotateY(480deg) scale(1.14);
+  }
+  to {
+    transform: rotateY(720deg) scale(1);
+  }
+}
+
+/* Rings of light bursting out of the card. */
+.shock {
+  position: absolute;
+  width: 90%;
+  aspect-ratio: 1;
+  border: 8px solid var(--team-light, #fff);
+  border-radius: 50%;
+  animation: shock 1s var(--ease-out) both;
+}
+
+.shock + .shock {
+  animation-delay: 0.18s;
+}
+
+@keyframes shock {
+  from {
+    opacity: 1;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(4.2);
+  }
+}
+
+.draw-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  background: radial-gradient(circle at 25% 45%, #fff, var(--light) 35%, transparent 80%);
+  mix-blend-mode: screen;
+  animation: flash 0.9s ease-out both;
+}
+
+.draw-info .spot-name {
+  margin: 0 0 clamp(0.8rem, 2.4vh, 1.8rem);
+  font-size: clamp(2.4rem, min(6.2vw, 9.5vh), 7rem);
+  animation: slide-in 0.7s var(--ease-out) 0.35s both;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(90px);
+  }
+}
+
+/* The reel and the team that won take the same room, so the name above stays still. */
+.draw-result {
+  --row: clamp(56px, 10vh, 116px);
+  display: grid;
+  align-items: center;
+  height: calc(var(--row) * 3);
+}
+
+.reel {
+  position: relative;
+  height: 100%;
+  max-width: 760px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: rgba(3, 7, 15, 0.55);
+  animation: rise 0.35s var(--ease-out) both;
+}
+
+/* The gold frame around the row that counts. */
+.reel::after {
+  content: "";
+  position: absolute;
+  inset: var(--row) 0;
+  border: 4px solid var(--gold);
+  border-radius: 16px;
+  box-shadow: 0 0 34px rgba(255, 201, 64, 0.55), inset 0 0 26px rgba(255, 201, 64, 0.25);
+}
+
+/* The rows above and below fade out. */
+.reel-strip {
+  height: 100%;
+  mask-image: linear-gradient(rgba(0, 0, 0, 0.12), #000 34%, #000 66%, rgba(0, 0, 0, 0.12));
+}
+
+.reel-row {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  height: var(--row);
+  padding: 0 1.6rem;
+  background: linear-gradient(100deg, var(--team), color-mix(in srgb, var(--team) 35%, transparent));
+  transform: translateY(calc(var(--at, 0) * var(--row) * -1));
+}
+
+.reel-badge {
+  width: calc(var(--row) * 0.72);
+}
+
+.reel-row b,
+.draw-winner b {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-weight: 900;
+  line-height: 1.15;
+  text-transform: uppercase;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.reel-row b {
+  overflow: hidden;
+  font-size: calc(var(--row) * 0.5);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.draw-winner {
+  display: flex;
+  align-items: center;
+  gap: clamp(1rem, 2vw, 2.4rem);
+  height: calc(var(--row) * 2.2);
+  padding: 0 clamp(1.4rem, 3vw, 3.4rem);
+  background: linear-gradient(100deg, var(--team), var(--team-dark));
+  clip-path: polygon(2.2% 0, 100% 0, 97.8% 100%, 0 100%);
+  animation: slam 0.55s var(--ease-back) both;
+}
+
+.draw-winner .crest-xl {
+  width: calc(var(--row) * 1.6);
+}
+
+.draw-winner b {
+  font-size: clamp(1.8rem, min(5vw, 9.5vh), 5.6rem);
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes slam {
+  from {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.is-fly .draw-info {
+  opacity: 0;
+  transform: translateX(-40px);
+  transition: opacity 0.4s, transform 0.4s;
+}
+
+/* The card lands on its team. */
+.team-tile.is-landed {
+  animation: landed 0.9s var(--ease-out);
+}
+
+@keyframes landed {
+  25% {
+    scale: 1.09;
+    box-shadow: 0 0 0 5px var(--team-light), 0 0 90px var(--team);
+    filter: brightness(1.7);
+  }
+}
+
+.team-tile.is-out {
+  opacity: 0.35;
+}
+
+.tag-iconic {
+  background: linear-gradient(100deg, rgba(125, 249, 255, 0.25), rgba(196, 181, 253, 0.3) 50%, rgba(249, 168, 212, 0.3));
+  color: #efe8ff;
+}
+
+.tag-emergency {
+  background: rgba(255, 70, 85, 0.2);
+  color: #ffb3ba;
+}
+
+.kinds {
+  margin: 0 0 1.2rem;
+  padding: 0;
+  border: 0;
+}
+
+.kinds legend {
+  padding: 0;
+}
+
+.kinds .check {
+  margin: 0.7rem 0 0;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  margin: 1rem 0;
+  cursor: pointer;
+}
+
+.check input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0.1rem 0 0;
+  accent-color: var(--pitch);
+}
+
+/* =========================================================
    Players page
    ========================================================= */
+
+.position-group + .position-group {
+  margin-top: 2.6rem;
+}
+
+.position-group > h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 1.1rem;
+}
+
+.position-group > h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
 
 .card-grid {
   display: grid;
@@ -2520,7 +3168,7 @@ textarea.input {
 }
 
 .team-pick > :is(.crest, .team-badge) {
-  grid-row: span 3;
+  grid-row: span 4;
 }
 
 .team-pick b {
@@ -2567,6 +3215,7 @@ textarea.input {
 
 .team-pick .over,
 .team-pick.is-on .over {
+  grid-column: 2;
   justify-self: start;
   margin-top: 0.2rem;
   padding: 0.05rem 0.55rem;
@@ -2712,6 +3361,10 @@ textarea.input {
   padding: 0;
   max-height: 360px;
   overflow-y: auto;
+}
+
+.queue-tall {
+  max-height: 70vh;
 }
 
 .queue li {
@@ -3395,6 +4048,83 @@ textarea.input {
   }
 }
 
+.sell-popup form {
+  display: contents;
+}
+
+/* A team's players, to sell one back. */
+.give-list {
+  display: grid;
+  gap: 0.3rem;
+  max-height: min(40vh, 340px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.give-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.25rem 0.1rem;
+}
+
+.give-list .queue-name {
+  line-height: 1.25;
+}
+
+.give-list small {
+  color: var(--muted);
+}
+
+.give-list .btn {
+  flex-shrink: 0;
+  min-width: 5.6rem;
+}
+
+.sold-back {
+  margin-top: 1rem;
+}
+
+.input + .give-list {
+  margin-top: 0.7rem;
+}
+
+.of-min {
+  font-size: 0.55em;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+small .of-min {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/* "Must sell a player", on the top edge of the team's tile. */
+.tile-flag {
+  position: absolute;
+  z-index: 2;
+  top: -0.75rem;
+  left: 1rem;
+  padding: 0.1rem 0.7rem;
+  border-radius: 99px;
+  background: var(--danger);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.must-sell {
+  margin: 0 0 1.2rem;
+}
+
 .sell-to small {
   display: block;
   overflow: hidden;
@@ -3566,6 +4296,10 @@ button.team-tile:focus-visible {
 }
 
 @media (max-width: 1200px) {
+  .iconic {
+    --by-height: 18vh; /* the team tiles are taller here */
+  }
+
   /* Badge and player count on top, so the name gets the full width. */
   .team-tile {
     grid-template-columns: auto minmax(0, 1fr);
@@ -3659,6 +4393,35 @@ button.team-tile:focus-visible {
 }
 
 @media (max-width: 760px) {
+  .iconic-cards {
+    --card-w: 34vw;
+    --cell-w: 42vw;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.2rem 1rem;
+  }
+
+  /* Two rows of cards, so they shake where they are. */
+  .is-shuffling .iconic-cell:not(.is-won) {
+    --home: 0px;
+  }
+
+  .draw-turn {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 1.4rem;
+    min-height: 74vh;
+    text-align: center;
+  }
+
+  .draw-card {
+    --card-w: min(46vw, 30vh);
+  }
+
+  .is-turn .draw-rays {
+    left: 50%;
+  }
+
   /* Too narrow to sit above one tile, so it sits at the bottom of the screen. */
   .sell-popup {
     position: fixed;
@@ -3681,6 +4444,19 @@ button.team-tile:focus-visible {
   .broadcast-bar {
     flex-wrap: wrap;
     gap: 0.6rem 1rem;
+  }
+
+  /* A row of their own, under the lock. */
+  .draw-tools {
+    order: 1;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .draw-tools .btn {
+    flex: 1 1 auto;
+    padding-inline: 0.6rem;
+    font-size: 0.9rem;
   }
 
   .bar-stats {

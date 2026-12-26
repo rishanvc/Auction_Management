@@ -4,8 +4,8 @@ import { useAuction } from "../../store";
 import { downloadCsv } from "../../format";
 
 export default function Settings({ notify }) {
-  const { state, teamById, counts, act } = useAuction();
-  const [form, setForm] = useState({ title: state.auction.title, currency: state.auction.currency });
+  const { state, teams, counts, act } = useAuction();
+  const [form, setForm] = useState({ title: state.auction.title, currency: state.auction.currency, squad_min: state.auction.squad_min });
   const [busy, setBusy] = useState(false);
 
   async function run(work, success) {
@@ -25,21 +25,15 @@ export default function Settings({ notify }) {
     run(() => act("/settings", form, "PUT"), "Settings saved");
   }
 
-  function exportResults() {
-    const rows = [["Player", "Position", "Age", "Status", "Team", "Manager", "Base price", "Sold price", "Sold at"]];
-    for (const p of state.players) {
-      const team = teamById[p.team_id];
-      rows.push([
-        p.name, p.position, p.age ?? "", p.status, team?.name ?? "", team?.manager ?? "",
-        p.base_price, p.sold_price ?? "", p.sold_at ? new Date(p.sold_at).toLocaleString() : "",
-      ]);
-    }
-    downloadCsv("auction-results.csv", rows);
+  /** One team after another, in the same order as the Live screen. */
+  function downloadList() {
+    const signed = teams.flatMap((team) => team.squad.map((player) => [player.name, team.name]));
+    downloadCsv("team-list.csv", [["Player", "Team"], ...signed]);
   }
 
   function resetAuction() {
     const ok = window.confirm(
-      `Reset the auction? All ${counts.sold} sales and ${counts.unsold} unsold marks are cleared and every player goes back to waiting. Players and teams are kept. This can't be undone.`,
+      `Reset the auction? All ${counts.sold} sales and ${counts.unsold} unsold marks are cleared, along with the iconic draw, and every player goes back to waiting. Players and teams are kept. This can't be undone.`,
     );
     if (ok) run(() => act("/auction/reset"), "Auction reset");
   }
@@ -72,14 +66,26 @@ export default function Settings({ notify }) {
             {["₹", "€", "£", "$", "pts"].map((c) => <option key={c} value={c} />)}
           </datalist>
         </label>
+        <label className="field">
+          <span>Players each team needs</span>
+          <input
+            className="input"
+            type="number"
+            required
+            min={0}
+            max={99}
+            value={form.squad_min}
+            onChange={(e) => setForm((f) => ({ ...f, squad_min: e.target.value }))}
+          />
+        </label>
         <button className="btn btn-primary" disabled={busy}>Save</button>
       </form>
 
       <section className="panel">
-        <h2>Results</h2>
-        <p className="muted">Download every player with their team and price, to open in Excel or Google Sheets.</p>
-        <button className="btn" onClick={exportResults} disabled={counts.total === 0}>
-          Download results (CSV)
+        <h2>Team list</h2>
+        <p className="muted">Every signed player and their team, one team after another. Opens in Excel or Google Sheets.</p>
+        <button className="btn" onClick={downloadList} disabled={teams.every((team) => team.squad.length === 0)}>
+          Download list (CSV)
         </button>
       </section>
 

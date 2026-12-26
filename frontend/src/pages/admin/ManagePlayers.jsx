@@ -3,21 +3,27 @@ import { api } from "../../api";
 import { useAuction } from "../../store";
 import { Avatar, StatusTag } from "../../components";
 import { downloadCsv, money, parseAmount, plural, shrinkImage } from "../../format";
-import { playerLine, usualBasePrice } from "../../football";
+import { playerKind, playerLine, usualBasePrice } from "../../football";
 import { matches } from "../Players";
 
-const EMPTY = { name: "", position: "", age: "", base_price: "", notes: "", photo_url: "" };
+const EMPTY = { name: "", position: "", age: "", base_price: "", notes: "", photo_url: "", kind: "auction", turn: "" };
 const POSITIONS = [
   "Goalkeeper", "Centre-back", "Full-back", "Defender", "Defensive midfielder",
   "Midfielder", "Attacking midfielder", "Winger", "Forward", "Striker",
 ];
 const CSV_COLUMNS = ["name", "position", "age", "base_price", "photo_url", "notes"];
 const UPLOADED = "/api/photos/";
+const KINDS = [
+  ["auction", "Auction player", "Comes up in the auction."],
+  ["iconic", "Iconic player", "Not auctioned. Goes to a random team in the iconic draw on the Live screen, for free."],
+  ["emergency", "Emergency player", "Not auctioned and not drawn. Only shown in the Players list."],
+];
 
 function toForm(p) {
   return {
     name: p.name, position: p.position,
-    age: p.age ?? "", base_price: p.base_price ? String(p.base_price) : "", notes: p.notes, photo_url: p.photo_url,
+    age: p.age ?? "", base_price: p.base_price ? String(p.base_price) : "", notes: p.notes, photo_url: p.photo_url, kind: playerKind(p),
+    turn: p.turn ?? "",
   };
 }
 
@@ -69,7 +75,11 @@ export default function ManagePlayers({ notify }) {
     e.preventDefault();
     const basePrice = parseAmount(form.base_price);
     if (Number.isNaN(basePrice)) return notify("Base price isn't an amount.", "error");
-    const body = { ...form, age: form.age === "" ? null : Number(form.age), base_price: basePrice ?? 0 };
+    const { kind, ...fields } = form;
+    const body = {
+      ...fields, age: form.age === "" ? null : Number(form.age), base_price: basePrice ?? 0,
+      turn: form.turn === "" ? null : Number(form.turn), iconic: kind === "iconic", emergency: kind === "emergency",
+    };
     setBusy(true);
     try {
       const result = editingId
@@ -151,15 +161,22 @@ export default function ManagePlayers({ notify }) {
             <input className="input" type="number" min={1} max={100} value={form.age} onChange={set("age")} />
           </label>
         </div>
-        <label className="field">
-          <span>Base price</span>
-          <input className="input" inputMode="decimal" placeholder="0" value={form.base_price} onChange={set("base_price")} />
-          {form.base_price && (
-            <small className="muted">
-              {Number.isFinite(parseAmount(form.base_price)) ? `= ${money(parseAmount(form.base_price), currency)}` : "That isn't an amount."}
-            </small>
-          )}
-        </label>
+        <div className="field-row">
+          <label className="field">
+            <span>Base price</span>
+            <input className="input" inputMode="decimal" placeholder="0" value={form.base_price} onChange={set("base_price")} />
+            {form.base_price && (
+              <small className="muted">
+                {Number.isFinite(parseAmount(form.base_price)) ? `= ${money(parseAmount(form.base_price), currency)}` : "That isn't an amount."}
+              </small>
+            )}
+          </label>
+          <label className="field">
+            <span>Order in position</span>
+            <input className="input" type="number" min={1} max={999} placeholder="After the others" value={form.turn} onChange={set("turn")} />
+            <small className="muted">1 comes up first.</small>
+          </label>
+        </div>
         <div className="field">
           <span>Photo</span>
           <div className="photo-field">
@@ -185,6 +202,18 @@ export default function ManagePlayers({ notify }) {
           <span>Notes shown on screen</span>
           <textarea className="input" rows={2} maxLength={500} value={form.notes} onChange={set("notes")} placeholder="e.g. Top scorer last season" />
         </label>
+        <fieldset className="kinds">
+          <legend>Player type</legend>
+          {KINDS.map(([kind, label, hint]) => (
+            <label key={kind} className="check">
+              <input type="radio" name="kind" value={kind} checked={form.kind === kind} onChange={set("kind")} />
+              <span>
+                <b>{label}</b>
+                <small className="muted block">{hint}</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={busy}>
             {busy ? "Saving…" : editing ? "Save changes" : "Add player"}
@@ -245,7 +274,7 @@ export default function ManagePlayers({ notify }) {
                         </div>
                       </div>
                     </td>
-                    <td className="num muted">{money(p.base_price, currency)}</td>
+                    <td className="num muted">{playerKind(p) === "auction" ? money(p.base_price, currency) : "—"}</td>
                     <td><StatusTag player={p} team={teamById[p.team_id]} /></td>
                     <td className="row-actions">
                       <button className="btn btn-small btn-ghost" onClick={() => startEdit(p)}>Edit</button>

@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuction } from "../../store";
 import { useAuctioneer } from "../../auctioneer";
-import { Avatar, Crest, FutCard, PositionBadge, SoccerBall, TeamBadge } from "../../components";
-import { money, plural, teamStyle } from "../../format";
+import { Avatar, Crest, FutCard, PositionBadge, SoccerBall, SquadCount, TeamBadge } from "../../components";
+import { money, paid, teamStyle } from "../../format";
 import { playerLine } from "../../football";
+import { SellBackPlayers } from "../LiveControls";
 import { matches } from "../Players";
 
 export default function AuctionControl({ notify }) {
-  const { state, current, teams, teamById, counts, tiers } = useAuction();
+  const { state, current, teams, teamById, counts, tiers, iconic, draw } = useAuction();
   const sale = useAuctioneer({ say: notify });
-  const { price, setPrice, amount, priceOk, teamId, setTeamId, team, overBudget, canSell, busy, waiting, unsold } = sale;
+  const { price, setPrice, amount, priceOk, teamId, setTeamId, team, overBudget, barred, belowBase, canSell, busy, waiting, unsold } = sale;
   const { sell, next, show, markUnsold, requeueUnsold } = sale;
   const [query, setQuery] = useState("");
+  const [salesQuery, setSalesQuery] = useState("");
   const priceRef = useRef(null);
   const currentId = current?.id;
 
@@ -20,14 +22,19 @@ export default function AuctionControl({ notify }) {
   }, [currentId]);
 
   const currency = state.auction.currency;
-  const recent = state.players
-    .filter((p) => p.status === "sold")
-    .sort((a, b) => (a.sold_at < b.sold_at ? 1 : -1))
-    .slice(0, 6);
+  const sales = state.players.filter((p) => p.status === "sold").sort((a, b) => (a.sold_at < b.sold_at ? 1 : -1)); // latest first
+  const foundSales = sales.filter((p) => matches(p, salesQuery) || matches(teamById[p.team_id], salesQuery));
 
   function undo(player) {
     const what = player.status === "sold" ? `the sale of ${player.name}` : `${player.name}'s result`;
-    if (window.confirm(`Undo ${what}? They go back to waiting.`)) sale.undo(player);
+    const where = player.iconic ? "the iconic draw" : "waiting";
+    if (window.confirm(`Undo ${what}? They go back to ${where}.`)) sale.undo(player);
+  }
+
+  const drawn = iconic.filter((p) => p.status === "sold");
+  function undoDraw() {
+    const ok = window.confirm("Undo the whole iconic draw? All iconic players leave their teams and go back to the draw.");
+    if (ok) sale.undoIconic(drawn);
   }
 
   return (
@@ -66,13 +73,14 @@ export default function AuctionControl({ notify }) {
                       onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
                     />
                   </div>
-                  <small className={price && !priceOk ? "error-text" : "muted price-preview"}>
+                  <small className={(price && !priceOk) || belowBase ? "error-text" : "muted price-preview"}>
                     {price === "" ? (
                       "Shorthand works too: 5l, 1cr, 500k, 2.5m"
+                    ) : belowBase ? (
+                      `The base price is ${money(current.base_price, currency)}. It can't be sold for less.`
                     ) : priceOk ? (
                       <>
                         = <b>{money(amount, currency)}</b>
-                        {amount < current.base_price && " (below base price)"}
                       </>
                     ) : (
                       "That isn't an amount."
@@ -98,10 +106,16 @@ export default function AuctionControl({ notify }) {
                           <b>{t.name}</b>
                           <span>{t.manager}</span>
                           <small>
-                            {plural(t.squad.length, "player")}
+                            <SquadCount team={t} /> players
                             {t.left != null && ` · ${money(t.left, currency)} left`}
                           </small>
-                          {tooMuch && <small className="over">Over budget</small>}
+                          {sale.isBarred(t) ? (
+                            <small className="over">Can't buy again</small>
+                          ) : tooMuch ? (
+                            <small className="over">Over budget</small>
+                          ) : (
+                            t.mustSell && <small className="over">Must sell a player</small>
+                          )}
                           {n < 9 && <span className="kbd">{n + 1}</span>}
                         </button>
                       );
@@ -110,13 +124,17 @@ export default function AuctionControl({ notify }) {
                 </div>
 
                 <button className="btn btn-sell" disabled={!canSell}>
-                  {overBudget
-                    ? `${team.name} can't afford ${money(amount, currency)}`
-                    : team && priceOk
-                      ? `Confirm: sold to ${team.name} for ${money(amount, currency)}`
-                      : !priceOk
-                        ? "Enter the final price"
-                        : "Pick the team that won the bid"}
+                  {barred
+                    ? `${team.name} sold this player back, so they can't buy again`
+                    : belowBase
+                      ? `The price must be ${money(current.base_price, currency)} or more`
+                      : overBudget
+                        ? `${team.name} can't afford ${money(amount, currency)}`
+                        : team && priceOk
+                          ? `Confirm: sold to ${team.name} for ${money(amount, currency)}`
+                          : !priceOk
+                            ? "Enter the final price"
+                            : "Pick the team that won the bid"}
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={markUnsold} disabled={busy}>
                   Nobody bid: mark unsold
@@ -150,21 +168,20 @@ export default function AuctionControl({ notify }) {
         ) : (
           <div className="control-empty">
             <SoccerBall />
-            <h2>No player on screen</h2>
+            <h2>{draw.open ? "The iconic draw is on screen" : "No player on screen"}</h2>
             <p className="muted">
-              {counts.total === 0
-                ? "Add players on the Players tab first."
-                : `${counts.available} waiting · ${counts.sold} sold · ${counts.unsold} unsold`}
+              {draw.open
+                ? "Run it from the Live screen."
+                : counts.total === 0
+                  ? "Add players on the Players tab first."
+                  : `${counts.available} waiting · ${counts.sold} sold · ${counts.unsold} unsold`}
             </p>
           </div>
         )}
 
         <div className="next-row">
-          <button className="btn btn-primary" onClick={() => next(false)} disabled={busy || waiting.length === 0}>
+          <button className="btn btn-primary" onClick={next} disabled={busy || waiting.length === 0}>
             Next player →
-          </button>
-          <button className="btn" onClick={() => next(true)} disabled={busy || waiting.length === 0}>
-            Random player
           </button>
           {current && (
             <button className="btn btn-ghost" onClick={() => show(null)} disabled={busy}>
@@ -178,9 +195,6 @@ export default function AuctionControl({ notify }) {
         <p className="shortcuts">
           <span>
             <span className="kbd">N</span> next
-          </span>
-          <span>
-            <span className="kbd">R</span> random
           </span>
           <span>
             <span className="kbd">U</span> unsold
@@ -253,16 +267,58 @@ export default function AuctionControl({ notify }) {
           </section>
         )}
 
+        <SellBack sale={sale} currency={currency} />
+
+        {iconic.length > 0 && (
+          <section className="panel">
+            <h3>Iconic draw</h3>
+            <ul className="queue">
+              {iconic.map((p) => (
+                <li key={p.id}>
+                  <Avatar player={p} className="avatar-sm" />
+                  <div className="queue-name">
+                    {p.name}
+                    <small className="muted">{teamById[p.team_id]?.name ?? "Not drawn yet"}</small>
+                  </div>
+                  {p.status === "sold" && (
+                    <button className="btn btn-small btn-ghost" onClick={() => undo(p)} disabled={busy}>
+                      Undo
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {drawn.length > 0 ? (
+              <button className="btn btn-small" onClick={undoDraw} disabled={busy}>
+                Undo the whole draw
+              </button>
+            ) : (
+              <p className="muted small">Start the draw from the Live screen.</p>
+            )}
+          </section>
+        )}
+
         <section className="panel">
-          <h3>Recent sales</h3>
-          <ul className="queue">
-            {recent.map((p) => (
+          <h3>
+            All sales <span className="count">{sales.length}</span>
+          </h3>
+          {sales.length > 6 && (
+            <input
+              className="input"
+              type="search"
+              placeholder="Find a player or team…"
+              value={salesQuery}
+              onChange={(e) => setSalesQuery(e.target.value)}
+            />
+          )}
+          <ul className="queue queue-tall">
+            {foundSales.map((p) => (
               <li key={p.id}>
                 <span className="dot" style={teamStyle(teamById[p.team_id])} />
                 <div className="queue-name">
                   {p.name}
                   <small className="muted">
-                    {teamById[p.team_id]?.name} · {money(p.sold_price, currency)}
+                    {teamById[p.team_id]?.name} · {paid(p, currency)}
                   </small>
                 </div>
                 <button className="btn btn-small btn-ghost" onClick={() => undo(p)} disabled={busy}>
@@ -270,10 +326,55 @@ export default function AuctionControl({ notify }) {
                 </button>
               </li>
             ))}
-            {recent.length === 0 && <li className="muted">No sales yet.</li>}
+            {foundSales.length === 0 && <li className="muted">{sales.length ? "No sale found." : "No sales yet."}</li>}
           </ul>
         </section>
       </aside>
     </div>
+  );
+}
+
+/** A team that runs out of money before it has enough players gives one up and gets the price back. */
+function SellBack({ sale, currency }) {
+  const { state, teams, teamById } = useAuction();
+  const [teamId, setTeamId] = useState("");
+  const team = teamById[teamId];
+  const nameOf = (id) => state.players.find((p) => p.id === id)?.name;
+  return (
+    <section className="panel">
+      <h3>Sell back a player</h3>
+      <p className="muted small">The team gets its money back. The player is auctioned again, but not to that team.</p>
+      <select className="input" aria-label="Team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+        <option value="">Choose a team…</option>
+        {teams.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name} · {t.squad.length} players{t.left != null && ` · ${money(t.left, currency)} left`}
+            {t.mustSell && " · must sell"}
+          </option>
+        ))}
+      </select>
+      {team && <SellBackPlayers key={team.id} team={team} currency={currency} busy={sale.busy} onSell={sale.sellBack} />}
+      {state.sell_backs.length > 0 && (
+        <>
+          <div className="eyebrow sold-back">Sold back</div>
+          <ul className="queue">
+            {[...state.sell_backs].reverse().map((s) => (
+              <li key={s.id}>
+                <span className="dot" style={teamStyle(teamById[s.team_id])} />
+                <div className="queue-name">
+                  {nameOf(s.player_id)}
+                  <small className="muted">
+                    {teamById[s.team_id]?.name} got {money(s.price, currency)} back
+                  </small>
+                </div>
+                <button className="btn btn-small btn-ghost" onClick={() => sale.undoSellBack(s)} disabled={sale.busy}>
+                  Undo
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }

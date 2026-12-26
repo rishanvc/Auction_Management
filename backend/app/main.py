@@ -3,6 +3,7 @@
 import csv
 import io
 import random
+import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -19,11 +20,10 @@ from sqlalchemy.orm import Session
 
 from . import auth
 from .config import FRONTEND_DIST
-from .db import Auction, Photo, Player, Team, engine, init_db, version, write
+from .db import Auction, Photo, Player, SellBack, Team, engine, init_db, version, write
 from .schemas import (
     LoginIn,
     ManagerLoginIn,
-    NextIn,
     PasswordIn,
     PlayerIn,
     SellIn,
@@ -70,13 +70,34 @@ _cache: tuple[int, dict] | None = None
 BOOT_ID = uuid.uuid4().hex[:8]
 
 
+# Players come up by position. The first pattern that fits counts, so "defensive midfielder" is a midfielder.
+LINES = [
+    (r"keeper|^gk$", 0),
+    (r"mid|holding|playmaker|^(cdm|dm|cam|am|lm|rm|cm)$", 2),
+    (r"back|defen[cd]|^def$|sweeper|^(lwb|rwb|cb|lb|rb|fb)$", 1),
+    (r"wing|striker|forward|attack|^(st|lw|rw|cf|fw)$", 3),
+]
+
+
+def turn_key(player: Player) -> tuple:
+    """Sorts players into auction order: goalkeepers, defenders, midfielders, strikers, then no position."""
+    position = player.position.strip().lower()
+    line = next((n for pattern, n in LINES if re.search(pattern, position)), 4)
+    return (player.skips, line, player.turn is None, player.turn or 0, player.id)
+
+
 def build_state(db: Session) -> dict:
     auction = db.get(Auction, 1)
+    players = list(db.scalars(select(Player).order_by(Player.id)))
+    place = {p.id: n for n, p in enumerate(sorted(players, key=turn_key))}
+    sell_backs = list(db.scalars(select(SellBack).order_by(SellBack.id)))
     return {
         "auction": {
             "title": auction.title,
             "currency": auction.currency,
             "current_player_id": auction.current_player_id,
+            "iconic_draw": auction.iconic_draw,
+            "squad_min": auction.squad_min,
         },
         "teams": [
             {
@@ -89,12 +110,15 @@ def build_state(db: Session) -> dict:
             {
                 **{c: getattr(p, c) for c in (
                     "id", "name", "position", "club", "nationality", "age", "base_price",
-                    "notes", "photo_url", "status", "team_id", "sold_price",
+                    "notes", "photo_url", "iconic", "emergency", "turn", "status", "team_id", "sold_price",
                 )},
                 "sold_at": p.sold_at.isoformat() if p.sold_at else None,
+                "place": place[p.id],
+                "barred": sorted({s.team_id for s in sell_backs if s.player_id == p.id}),  # teams that can't buy them
             }
-            for p in db.scalars(select(Player).order_by(Player.id))
+            for p in players
         ],
+        "sell_backs": [{c: getattr(s, c) for c in ("id", "player_id", "team_id", "price")} for s in sell_backs],
     }
 
 
@@ -184,9 +208,22 @@ def spent_by(db: Session, team_id: int) -> int:
     return int(db.scalar(select(func.sum(Player.sold_price)).where(Player.team_id == team_id)) or 0)
 
 
+def check_budget(db: Session, team: Team, price: int) -> None:
+    if team.budget is not None and price > (left := team.budget - spent_by(db, team.id)):
+        raise HTTPException(409, f"{team.name} only has {left:,} left to spend.")
+
+
 def clear_sale(player: Player) -> None:
     player.status = "available"
     player.team_id = player.sold_price = player.sold_at = None
+    player.skips = 0
+
+
+def put_on_screen(db: Session, player_id: int | None, iconic_draw: bool = False) -> None:
+    """One player, the iconic draw, or (with neither) the waiting screen."""
+    auction = db.get(Auction, 1)
+    auction.current_player_id = player_id
+    auction.iconic_draw = iconic_draw
 
 
 @admin.post("/auction/show")
@@ -194,29 +231,30 @@ def show_player(body: ShowIn):
     with write() as db:
         if body.player_id is not None:
             player = find_player(db, body.player_id)
+            if player.iconic:
+                raise HTTPException(409, f"{player.name} is an iconic player, so they go to a team by draw.")
+            if player.emergency:
+                raise HTTPException(409, f"{player.name} is an emergency player, so they are not auctioned.")
             if player.status == "unsold":
                 player.status = "available"
-        db.get(Auction, 1).current_player_id = body.player_id
+        put_on_screen(db, body.player_id)
     return current_state()
 
 
 @admin.post("/auction/next")
-def next_player(body: NextIn):
+def next_player():
     with write() as db:
-        auction = db.get(Auction, 1)
-        current = auction.current_player_id or 0
-        ids = list(db.scalars(
-            select(Player.id)
-            .where(Player.status == "available", Player.id != current)
-            .order_by(Player.id)
-        ))
-        if not ids:
+        current_id = db.get(Auction, 1).current_player_id or 0
+        waiting = list(db.scalars(select(Player).where(
+            Player.status == "available", Player.iconic.is_(False), Player.emergency.is_(False),
+            Player.id != current_id,
+        )))
+        if not waiting:
             raise HTTPException(409, "No more players are waiting to be auctioned.")
-        if body.random:
-            auction.current_player_id = random.choice(ids)
-        else:
-            # Carry on down the list, then wrap round to anyone skipped.
-            auction.current_player_id = next((i for i in ids if i > current), ids[0])
+        current = db.get(Player, current_id)
+        if current and current.status == "available":
+            current.skips = max(p.skips for p in waiting) + 1  # passed over, so they come back after everyone else
+        put_on_screen(db, min(waiting, key=turn_key).id)
     return current_state()
 
 
@@ -227,10 +265,11 @@ def sell_player(body: SellIn):
         team = db.get(Team, body.team_id)
         if team is None:
             raise HTTPException(404, "That team does not exist.")
-        if team.budget is not None:
-            left = team.budget - spent_by(db, team.id)
-            if body.price > left:
-                raise HTTPException(409, f"{team.name} only has {left:,} left to spend.")
+        if body.price < player.base_price:
+            raise HTTPException(409, f"{player.name} can't be sold below the base price of {player.base_price:,}.")
+        if db.scalar(select(SellBack.id).where(SellBack.player_id == player.id, SellBack.team_id == team.id).limit(1)):
+            raise HTTPException(409, f"{team.name} sold {player.name} back, so they can't buy this player again.")
+        check_budget(db, team, body.price)
         player.status = "sold"
         player.team_id = team.id
         player.sold_price = body.price
@@ -248,8 +287,10 @@ def mark_unsold(body: UnsoldIn):
 @admin.post("/auction/requeue-unsold")
 def requeue_unsold():
     with write() as db:
+        last = db.scalar(select(func.max(Player.skips)).where(Player.status == "available")) or 0
         for player in db.scalars(select(Player).where(Player.status == "unsold")):
             player.status = "available"
+            player.skips = last + 1  # the others get their first chance before these get a second
     return current_state()
 
 
@@ -258,7 +299,47 @@ def reset_auction():
     with write() as db:
         for player in db.scalars(select(Player)):
             clear_sale(player)
-        db.get(Auction, 1).current_player_id = None
+        db.query(SellBack).delete()
+        put_on_screen(db, None)
+    return current_state()
+
+
+@admin.post("/iconic/open")
+def open_iconic_draw():
+    with write() as db:
+        if not db.scalar(select(func.count()).where(Player.iconic)):
+            raise HTTPException(409, "Mark the iconic players first, in Admin → Players.")
+        put_on_screen(db, None, iconic_draw=True)
+    return current_state()
+
+
+@admin.post("/iconic/draw")
+def draw_iconic_players():
+    """Gives every iconic player without a team to a random one, always out of the teams with the fewest iconic players."""
+    with write() as db:
+        if not db.get(Auction, 1).iconic_draw:
+            raise HTTPException(409, "Open the iconic draw first.")
+        waiting = list(db.scalars(select(Player).where(Player.iconic, Player.status != "sold").order_by(Player.id)))
+        if not waiting:
+            raise HTTPException(409, "Every iconic player already has a team.")
+        drawn = list(db.scalars(select(Player.team_id).where(Player.iconic, Player.status == "sold")))
+        teams = list(db.scalars(select(Team.id)))
+        for player in waiting:
+            fewest = min(drawn.count(t) for t in teams)
+            player.status = "sold"
+            player.team_id = random.SystemRandom().choice([t for t in teams if drawn.count(t) == fewest])
+            player.sold_price = 0
+            player.sold_at = datetime.now(timezone.utc)
+            drawn.append(player.team_id)
+    return current_state()
+
+
+@admin.post("/iconic/redo")
+def redo_iconic_draw():
+    with write() as db:
+        for player in db.scalars(select(Player).where(Player.iconic)):
+            clear_sale(player)
+        put_on_screen(db, None, iconic_draw=True)
     return current_state()
 
 
@@ -266,6 +347,39 @@ def reset_auction():
 def undo_result(player_id: int):
     with write() as db:
         clear_sale(find_player(db, player_id))
+    return current_state()
+
+
+@admin.post("/players/{player_id}/sell-back")
+def sell_back(player_id: int):
+    """For a team that runs out of money: it gets the price back, and the player is auctioned again to the others."""
+    with write() as db:
+        player = find_player(db, player_id)
+        if player.status != "sold":
+            raise HTTPException(409, f"{player.name} is not in a team.")
+        if player.iconic:
+            raise HTTPException(409, f"{player.name} is an iconic player, so they stay with their team.")
+        db.add(SellBack(player_id=player.id, team_id=player.team_id, price=player.sold_price, sold_at=player.sold_at))
+        clear_sale(player)
+        player.skips = -1  # comes up next, while the other teams still have places to fill
+    return current_state()
+
+
+@admin.post("/sell-backs/{sell_back_id}/undo")
+def undo_sell_back(sell_back_id: int):
+    with write() as db:
+        record = db.get(SellBack, sell_back_id)
+        if record is None:
+            raise HTTPException(404, "That was already undone.")
+        player = find_player(db, record.player_id)
+        if player.status == "sold":
+            raise HTTPException(409, f"{player.name} already has a new team. Undo that sale first.")
+        check_budget(db, db.get(Team, record.team_id), record.price)
+        player.status, player.team_id = "sold", record.team_id
+        player.sold_price, player.sold_at = record.price, record.sold_at
+        if db.get(Auction, 1).current_player_id == player.id:
+            put_on_screen(db, None)
+        db.delete(record)
     return current_state()
 
 
@@ -314,6 +428,12 @@ def edit_player(player_id: int, body: PlayerIn):
             if body.photo_url.startswith(PHOTO_PREFIX):
                 raise HTTPException(422, "photo url: must start with https://")
             delete_uploaded_photo(db, player)
+        if (body.iconic, body.emergency) != (player.iconic, player.emergency):
+            if player.status == "sold":
+                raise HTTPException(409, f"{player.name} already has a team. Undo that before changing the player type.")
+            player.status = "available"
+            if db.get(Auction, 1).current_player_id == player_id:
+                put_on_screen(db, None)
         for field, value in body.model_dump().items():
             setattr(player, field, value)
     return {"id": player_id, "state": current_state()}
@@ -329,6 +449,7 @@ def delete_player(player_id: int):
         if auction.current_player_id == player_id:
             auction.current_player_id = None
         delete_uploaded_photo(db, player)
+        db.query(SellBack).where(SellBack.player_id == player_id).delete()
         db.delete(player)
     return current_state()
 
@@ -336,7 +457,8 @@ def delete_player(player_id: int):
 @admin.delete("/players")
 def delete_all_players():
     with write() as db:
-        db.get(Auction, 1).current_player_id = None
+        put_on_screen(db, None)
+        db.query(SellBack).delete()
         db.query(Player).delete()
         # The managers' photos are in the same table and stay.
         managers = [url.removeprefix(PHOTO_PREFIX) for url in db.scalars(select(Team.photo_url))]
@@ -376,7 +498,7 @@ async def upload_photo(player_id: int, request: Request):
 
 
 CSV_FIELDS = set(PlayerIn.model_fields)
-NUMBER_FIELDS = {"age", "base_price"}
+NUMBER_FIELDS = {"age", "base_price", "turn"}
 
 
 def parse_players_csv(data: bytes) -> list[PlayerIn]:
@@ -494,7 +616,7 @@ def remove_team_password(team_id: int):
 def edit_settings(body: SettingsIn):
     with write() as db:
         auction = db.get(Auction, 1)
-        auction.title, auction.currency = body.title, body.currency
+        auction.title, auction.currency, auction.squad_min = body.title, body.currency, body.squad_min
     return current_state()
 
 

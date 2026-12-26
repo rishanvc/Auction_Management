@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router";
 import { useAuction } from "../store";
-import { Avatar, Loading, PositionBadge, TeamBadge } from "../components";
-import { money, plural, shortMoney, teamStyle } from "../format";
+import { Avatar, Loading, PositionBadge, SquadCount, TeamBadge } from "../components";
+import { money, paid, plural, shortMoney, teamStyle } from "../format";
 import { playerLine, positionInfo, splitName } from "../football";
 
 function TeamStats({ team, currency, short = false }) {
@@ -10,7 +10,7 @@ function TeamStats({ team, currency, short = false }) {
     <dl className="team-stats">
       <div>
         <dt>Players</dt>
-        <dd>{team.squad.length}</dd>
+        <dd><SquadCount team={team} /></dd>
       </div>
       <div>
         <dt>Spent</dt>
@@ -67,7 +67,7 @@ export function TeamsOverview() {
                   <li key={p.id} style={{ "--i": i }}>
                     <PositionBadge position={p.position} />
                     <span className="squad-name">{p.name}</span>
-                    <span className="squad-price">{shortMoney(p.sold_price, currency)}</span>
+                    <span className="squad-price">{paid(p, currency, shortMoney)}</span>
                   </li>
                 ))}
               </ul>
@@ -121,7 +121,7 @@ export function Pitch({ team, currency }) {
                   <Avatar player={p} />
                   <PositionBadge position={p.position} />
                   <b>{splitName(p.name).last}</b>
-                  <small>{shortMoney(p.sold_price, currency)}</small>
+                  <small>{paid(p, currency, shortMoney)}</small>
                 </div>
               ))
             )}
@@ -156,7 +156,7 @@ export function TeamPage() {
     );
   }
   const currency = state.auction.currency;
-  const top = team.squad.reduce((best, p) => (!best || p.sold_price > best.sold_price ? p : best), null);
+  const top = team.squad.filter((p) => !p.iconic).reduce((best, p) => (!best || p.sold_price > best.sold_price ? p : best), null);
   return (
     <main className="page page-wide" style={teamStyle(team)}>
       <Link to="/teams" className="back-link">
@@ -212,9 +212,9 @@ export function TeamPage() {
                       <td>
                         <PositionBadge position={p.position} />
                       </td>
-                      <td className="num muted">{money(p.base_price, currency)}</td>
+                      <td className="num muted">{p.iconic ? "—" : money(p.base_price, currency)}</td>
                       <td className="num">
-                        <b>{money(p.sold_price, currency)}</b>
+                        <b>{paid(p, currency)}</b>
                       </td>
                     </tr>
                   ))}

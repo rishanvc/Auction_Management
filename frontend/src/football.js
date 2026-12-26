@@ -32,10 +32,14 @@ export function positionInfo(position) {
   return { code, line: "OTHER" };
 }
 
+/** "auction", "iconic" (goes to a team by draw) or "emergency" (only listed). */
+export const playerKind = (player) => (player.iconic ? "iconic" : player.emergency ? "emergency" : "auction");
+
 /** Like FIFA cards: the priciest tenth are "special", then gold, silver, bronze by base price. */
-export function cardTiers(players) {
+export function cardTiers(all) {
+  const players = all.filter((p) => playerKind(p) === "auction");
   const prices = players.map((p) => p.base_price).sort((a, b) => b - a);
-  const tiers = {};
+  const tiers = Object.fromEntries(all.map((p) => [p.id, p.emergency ? "emergency" : "special"])); // iconic players are always special
   for (const p of players) {
     if (prices[0] === prices.at(-1)) { // everyone starts at the same price
       tiers[p.id] = "gold";
@@ -51,6 +55,34 @@ export function cardTiers(players) {
     tiers[p.id] = share < 0.1 ? "special" : share < 0.4 ? "gold" : share < 0.7 ? "silver" : "bronze";
   }
   return tiers;
+}
+
+const GROUPS = [
+  ["GK", "Goalkeepers"],
+  ["DEF", "Defenders"],
+  ["MID", "Midfielders"],
+  ["FWD", "Strikers"],
+  ["OTHER", "Position not set"],
+];
+
+const KIND_ORDER = ["auction", "iconic", "emergency"];
+
+/** The order players are called in: the numbered ones, then the rest, then those who aren't auctioned. */
+function byCallingOrder(a, b) {
+  return (
+    KIND_ORDER.indexOf(playerKind(a)) - KIND_ORDER.indexOf(playerKind(b)) ||
+    (a.turn ?? Infinity) - (b.turn ?? Infinity) ||
+    a.id - b.id
+  );
+}
+
+/** [{ key, label, players }] from the goalkeepers forward, each in calling order, leaving out empty groups. */
+export function groupByPosition(players) {
+  return GROUPS.map(([key, label]) => ({
+    key,
+    label,
+    players: players.filter((p) => positionInfo(p.position).line === key).sort(byCallingOrder),
+  })).filter((group) => group.players.length);
 }
 
 /**

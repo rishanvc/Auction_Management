@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, setToken, teamIdFromToken, useToken } from "../api";
 import { useAuction } from "../store";
-import { Crest, FutCard, LeagueLogo, Loading, PositionBadge, SoccerBall, TeamBadge } from "../components";
+import { Crest, FutCard, LeagueLogo, Loading, PositionBadge, SoccerBall, SquadCount, TeamBadge } from "../components";
 import { money, plural, shortMoney, teamStyle } from "../format";
 import { launchConfetti } from "../effects";
 import { playerLine } from "../football";
 import { Pitch } from "./Teams";
-
-/** Waiting players in the order "Next player" brings them: after the current one, then from the top. */
-function comingUp(players, currentId) {
-  const waiting = players.filter((p) => p.status === "available" && p.id !== currentId).sort((a, b) => a.id - b.id);
-  const from = currentId ?? 0;
-  return [...waiting.filter((p) => p.id > from), ...waiting.filter((p) => p.id < from)];
-}
 
 function ManagerLogin({ teams, title }) {
   const [teamId, setTeamId] = useState(null);
@@ -91,6 +84,9 @@ function ManagerLogin({ teams, title }) {
 }
 
 function Affordability({ player, team, currency }) {
+  if (player.barred.includes(team.id)) {
+    return <div className="afford is-over">You sold this player back, so you can't buy them again</div>;
+  }
   if (team.left == null) return <div className="afford">No budget limit for {team.name}</div>;
   if (player.base_price > team.left) {
     return (
@@ -166,7 +162,7 @@ function ComingUp({ list, unsold, team, currency }) {
         <h3>
           Coming up <span className="count">{list.length}</span>
         </h3>
-        <span className="muted small">In list order. The admin may also pick at random.</span>
+        <span className="muted small">In the order they come up</span>
       </div>
       {list.length === 0 ? (
         <p className="muted empty">Nobody else is waiting.</p>
@@ -174,6 +170,7 @@ function ComingUp({ list, unsold, team, currency }) {
         <ol className="coming-list">
           {list.map((p, i) => {
             const over = team.left != null && p.base_price > team.left;
+            const barred = p.barred.includes(team.id);
             return (
               <li key={p.id} className={i === 0 ? "is-next" : ""}>
                 <span className="coming-no">{i === 0 ? "Next" : i + 1}</span>
@@ -184,7 +181,7 @@ function ComingUp({ list, unsold, team, currency }) {
                 </div>
                 <div className="coming-price">
                   {money(p.base_price, currency)}
-                  {over && <small className="over-tag">Over budget</small>}
+                  {(barred || over) && <small className="over-tag">{barred ? "Can't buy again" : "Over budget"}</small>}
                 </div>
               </li>
             );
@@ -233,7 +230,7 @@ function Rivals({ teams, myTeam, currency }) {
 }
 
 function Dashboard({ teamId }) {
-  const { state, current, teams, teamById, tiers } = useAuction();
+  const { state, current, teams, teamById, tiers, pool, draw } = useAuction();
   const team = teamById[teamId];
 
   // Check the sign-in is still valid (the admin may have changed the password).
@@ -252,8 +249,8 @@ function Dashboard({ teamId }) {
   if (!team) return <Loading />;
 
   const currency = state.auction.currency;
-  const list = comingUp(state.players, current?.id);
-  const unsold = state.players.filter((p) => p.status === "unsold" && p.id !== current?.id);
+  const list = pool.filter((p) => p.status === "available" && p.id !== current?.id); // in the order they come up
+  const unsold = pool.filter((p) => p.status === "unsold" && p.id !== current?.id);
   const used = team.budget ? Math.min(100, (team.spent / team.budget) * 100) : null;
 
   return (
@@ -268,7 +265,7 @@ function Dashboard({ teamId }) {
         <dl className="team-stats">
           <div>
             <dt>Players</dt>
-            <dd>{team.squad.length}</dd>
+            <dd><SquadCount team={team} /></dd>
           </div>
           <div>
             <dt>Spent</dt>
@@ -291,6 +288,12 @@ function Dashboard({ teamId }) {
         </button>
       </header>
 
+      {team.mustSell && (
+        <div className="afford is-over must-sell">
+          You still need {plural(team.needs, "player")} but have only {money(team.left, currency)} left. Tell the admin which player to sell back.
+        </div>
+      )}
+
       <div className="manager-grid">
         <div className="manager-col">
           {current ? (
@@ -306,8 +309,10 @@ function Dashboard({ teamId }) {
             <section className="panel block-card block-waiting">
               <SoccerBall className="ball-spin" />
               <div>
-                <h2>Waiting for the next player</h2>
-                <p className="muted">{plural(list.length, "player")} left in the pool.</p>
+                <h2>{draw.open ? "The iconic draw is on" : "Waiting for the next player"}</h2>
+                <p className="muted">
+                  {draw.open ? "Each iconic player goes to a random team." : `${plural(list.length, "player")} left in the pool.`}
+                </p>
               </div>
             </section>
           )}
