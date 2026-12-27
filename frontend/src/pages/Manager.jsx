@@ -87,6 +87,7 @@ function Affordability({ player, team, currency }) {
   if (player.barred.includes(team.id)) {
     return <div className="afford is-over">You sold this player back, so you can't buy them again</div>;
   }
+  if (team.full) return <div className="afford is-over">Your team can't take another player. {team.fullWhy}</div>;
   if (team.left == null) return <div className="afford">No budget limit for {team.name}</div>;
   if (player.base_price > team.left) {
     return (
@@ -288,6 +289,11 @@ function Dashboard({ teamId }) {
         </button>
       </header>
 
+      {team.over > 0 && (
+        <div className="afford is-over must-sell">
+          You have {plural(team.over, "player")} too many. The most is {team.max}. Tell the admin which player to give up.
+        </div>
+      )}
       {team.mustSell && (
         <div className="afford is-over must-sell">
           You still need {plural(team.needs, "player")} but have only {money(team.left, currency)} left. Tell the admin which player to sell back.

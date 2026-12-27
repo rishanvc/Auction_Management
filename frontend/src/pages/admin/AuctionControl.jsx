@@ -10,7 +10,7 @@ import { matches } from "../Players";
 export default function AuctionControl({ notify }) {
   const { state, current, teams, teamById, counts, tiers, iconic, draw } = useAuction();
   const sale = useAuctioneer({ say: notify });
-  const { price, setPrice, amount, priceOk, teamId, setTeamId, team, overBudget, barred, belowBase, canSell, busy, waiting, unsold } = sale;
+  const { price, setPrice, amount, priceOk, teamId, setTeamId, team, overBudget, barred, full, belowBase, canSell, busy, waiting, unsold } = sale;
   const { sell, next, show, markUnsold, requeueUnsold } = sale;
   const [query, setQuery] = useState("");
   const [salesQuery, setSalesQuery] = useState("");
@@ -113,8 +113,10 @@ export default function AuctionControl({ notify }) {
                             <small className="over">Can't buy again</small>
                           ) : tooMuch ? (
                             <small className="over">Over budget</small>
+                          ) : t.full && !t.over ? (
+                            <small className="over">Team full</small>
                           ) : (
-                            t.mustSell && <small className="over">Must sell a player</small>
+                            t.warning && <small className="over">{t.warning}</small>
                           )}
                           {n < 9 && <span className="kbd">{n + 1}</span>}
                         </button>
@@ -126,6 +128,8 @@ export default function AuctionControl({ notify }) {
                 <button className="btn btn-sell" disabled={!canSell}>
                   {barred
                     ? `${team.name} sold this player back, so they can't buy again`
+                    : full
+                      ? `${team.name}: ${team.fullWhy.toLowerCase()}`
                     : belowBase
                       ? `The price must be ${money(current.base_price, currency)} or more`
                       : overBudget
@@ -168,7 +172,9 @@ export default function AuctionControl({ notify }) {
         ) : (
           <div className="control-empty">
             <SoccerBall />
-            <h2>{draw.open ? "The iconic draw is on screen" : "No player on screen"}</h2>
+            <h2>
+              {draw.open ? "The iconic draw is on screen" : state.auction.emergency_show ? "The emergency players are on screen" : "No player on screen"}
+            </h2>
             <p className="muted">
               {draw.open
                 ? "Run it from the Live screen."
@@ -183,7 +189,12 @@ export default function AuctionControl({ notify }) {
           <button className="btn btn-primary" onClick={next} disabled={busy || waiting.length === 0}>
             Next player →
           </button>
-          {current && (
+          {sale.emergency.length > 0 && !sale.toDraw && !state.auction.emergency_show && current?.status !== "available" && (
+            <button className="btn" onClick={sale.showEmergency} disabled={busy}>
+              Show emergency players
+            </button>
+          )}
+          {(current || state.auction.emergency_show) && (
             <button className="btn btn-ghost" onClick={() => show(null)} disabled={busy}>
               Clear screen
             </button>
@@ -349,7 +360,7 @@ function SellBack({ sale, currency }) {
         {teams.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name} · {t.squad.length} players{t.left != null && ` · ${money(t.left, currency)} left`}
-            {t.mustSell && " · must sell"}
+            {t.warning && ` · ${t.warning.toLowerCase()}`}
           </option>
         ))}
       </select>

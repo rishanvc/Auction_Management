@@ -289,7 +289,7 @@ def test_old_database_gets_new_columns(tmp_path):
     with old.connect() as conn:
         assert conn.execute(text("SELECT name, password_hash, photo_url FROM teams")).all() == [("A", None, "")]
         assert conn.execute(text("SELECT name, iconic, emergency, turn, skips FROM players")).all() == [("P", 0, 0, None, 0)]
-        assert conn.execute(text("SELECT title, iconic_draw, squad_min FROM auction")).all() == [("T", 0, 10)]
+        assert conn.execute(text("SELECT title, iconic_draw, emergency_show, squad_min, squad_max FROM auction")).all() == [("T", 0, 0, 10, 10)]
 
 
 # ---------- Manager photos ----------
@@ -432,6 +432,31 @@ def test_marking_a_player_emergency(api):
     assert api.put(f"/api/players/{pid}", json={"name": "Ann", "emergency": True}).status_code == 409
 
 
+def test_emergency_players_on_screen(api):
+    a = add(api, "A")
+    assert api.post("/api/emergency/open").status_code == 409  # there are none
+    add(api, "Spare", emergency=True)
+    add(api, "Icon", iconic=True)
+
+    def screen(path, **body):
+        auction = api.post(path, json=body).json()["auction"]
+        return auction["emergency_show"], auction["iconic_draw"], auction["current_player_id"]
+
+    api.post("/api/auction/show", json={"player_id": a})
+    assert screen("/api/emergency/open") == (True, False, None)
+    assert screen("/api/iconic/open") == (False, True, None)
+    assert screen("/api/emergency/open") == (True, False, None)
+    assert screen("/api/auction/next") == (False, False, a)
+    api.post("/api/emergency/open")
+    assert screen("/api/auction/show", player_id=None) == (False, False, None)
+    api.post("/api/emergency/open")
+    assert screen("/api/auction/reset") == (False, False, None)
+
+
+def test_showing_emergency_players_needs_admin(anon):
+    assert anon.post("/api/emergency/open").status_code == 401
+
+
 def test_import_emergency_column(api):
     csv = "name,emergency\nAnn,yes\nBob,\n"
     assert api.post("/api/players/import", content=csv).status_code == 200
@@ -459,10 +484,10 @@ def test_players_come_up_by_position_then_turn(api):
     order = ["G", "D1", "D2", "WB", "D other", "M1", "M other", "S1", "S other", "W", "No position"]
     assert by_place(api) == order
     seen = []
-    for _ in order:
+    for n in range(len(order)):
         pid = next_up(api)
         seen.append(player(api, pid)["name"])
-        assert sell(api, pid).status_code == 200
+        assert sell(api, pid, team_id=1 + n % 2).status_code == 200
     assert seen == order
 
 
@@ -616,9 +641,67 @@ def test_sell_backs_are_cleared_with_the_auction_or_the_player(api):
 def test_squad_minimum_setting(api):
     assert api.get("/api/state").json()["auction"]["squad_min"] == 10
     body = {"title": "Cup", "currency": ""}
-    assert api.put("/api/settings", json={**body, "squad_min": 12}).json()["auction"]["squad_min"] == 12
+    assert api.put("/api/settings", json={**body, "squad_min": 12, "squad_max": 12}).json()["auction"]["squad_min"] == 12
     assert api.put("/api/settings", json={**body, "squad_min": -1}).status_code == 422
     api.put("/api/settings", json={**body, "squad_min": 10})
+
+
+@pytest.fixture
+def three_at_most(api):
+    body = {"title": "Cup", "currency": ""}
+    assert api.put("/api/settings", json={**body, "squad_min": 2, "squad_max": 3}).json()["auction"]["squad_max"] == 3
+    yield api
+    api.put("/api/settings", json=body)
+
+
+def test_a_full_team_cannot_buy(three_at_most):
+    api = three_at_most
+    ids = [add(api, f"P{n}") for n in range(5)]
+    assert [buy(api, pid).status_code for pid in ids[:3]] == [200] * 3
+    full = buy(api, ids[3])
+    assert full.status_code == 409 and full.json()["detail"] == "Team 1 already has 3 players. A team can have 3 at most."
+    assert player(api, ids[3])["status"] == "available"
+    assert buy(api, ids[3], 2).status_code == 200  # another team still can
+    api.post(f"/api/players/{ids[0]}/undo")
+    assert buy(api, ids[4]).status_code == 200  # and so can Team 1 once it has a place again
+
+
+def test_iconic_player_counts_and_a_place_is_kept_for_them(three_at_most):
+    api = three_at_most
+    stars = [add(api, f"Star {n}", iconic=True) for n in range(4)]
+    ids = [add(api, f"P{n}") for n in range(4)]
+    assert [buy(api, pid).status_code for pid in ids[:2]] == [200, 200]
+    kept = buy(api, ids[2])
+    assert kept.status_code == 409 and "kept for an iconic player" in kept.json()["detail"]
+    api.post("/api/iconic/open")
+    assert api.post("/api/iconic/draw").status_code == 200
+    squad = [p for p in api.get("/api/state").json()["players"] if p["team_id"] == 1]
+    assert len(squad) == 3 and sum(p["id"] in stars for p in squad) == 1
+    assert "already has 3 players" in buy(api, ids[2]).json()["detail"]
+
+
+def test_sell_back_cannot_be_undone_into_a_full_team(three_at_most):
+    api = three_at_most
+    ids = [add(api, f"P{n}") for n in range(4)]
+    for pid in ids[:3]:
+        buy(api, pid)
+    sell_back(api, ids[0])
+    assert buy(api, ids[3]).status_code == 200
+    record = api.get("/api/state").json()["sell_backs"][0]["id"]
+    assert api.post(f"/api/sell-backs/{record}/undo").status_code == 409
+    api.post(f"/api/players/{ids[3]}/undo")
+    assert api.post(f"/api/sell-backs/{record}/undo").status_code == 200
+
+
+def test_squad_maximum_setting(api):
+    body = {"title": "Cup", "currency": ""}
+    assert api.get("/api/state").json()["auction"]["squad_max"] == 10
+    assert api.put("/api/settings", json={**body, "squad_min": 11, "squad_max": 10}).status_code == 422
+    assert api.put("/api/settings", json={**body, "squad_max": 0}).json()["auction"]["squad_max"] == 0  # no maximum
+    ids = [add(api, f"P{n}") for n in range(11)]
+    assert {buy(api, pid).status_code for pid in ids} == {200}
+    api.put("/api/settings", json=body)
+    assert buy(api, add(api, "One more")).status_code == 409
 
 
 def test_selling_back_needs_admin(anon):

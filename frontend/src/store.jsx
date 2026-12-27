@@ -17,6 +17,7 @@ export function summarize(state) {
   // The pool is in the order "Next player" brings them up.
   const pool = players.filter((p) => playerKind(p) === "auction").sort((a, b) => a.place - b.place);
   const iconic = players.filter((p) => p.iconic);
+  const emergency = players.filter((p) => p.emergency);
   const counts = { total: pool.length, available: 0, sold: 0, unsold: 0 };
   for (const p of pool) counts[p.status]++;
   counts.toDraw = iconic.filter((p) => p.status !== "sold").length;
@@ -29,16 +30,24 @@ export function summarize(state) {
     const spent = squad.reduce((sum, p) => sum + p.sold_price, 0);
     const left = team.budget == null ? null : team.budget - spent;
     const needs = Math.max(0, auction.squad_min - squad.length);
+    const mustSell = left != null && needs > 0 && Number.isFinite(cheapest) && left < needs * cheapest;
+    // Iconic players count too, so until the draw is done a team without one keeps a place free.
+    const max = auction.squad_max;
+    const kept = counts.toDraw > 0 && !squad.some((p) => p.iconic) ? 1 : 0;
+    const over = max ? Math.max(0, squad.length - max) : 0;
     return {
-      ...team, squad, spent, left, needs,
+      ...team, squad, spent, left, needs, mustSell, max, over,
       min: auction.squad_min,
-      mustSell: left != null && needs > 0 && Number.isFinite(cheapest) && left < needs * cheapest,
+      full: max > 0 && squad.length + kept >= max,
+      fullWhy: squad.length >= max ? `Already has ${squad.length} players. The most is ${max}` : "The last place is kept for an iconic player",
+      warning: over ? `${over} player${over > 1 ? "s" : ""} too many` : mustSell ? "Must sell a player" : "",
       canGive: squad.filter((p) => !p.iconic).sort((a, b) => b.sold_price - a.sold_price), // could be sold back
     };
   });
   return {
     pool,
     iconic,
+    emergency,
     counts,
     teams,
     teamById: Object.fromEntries(teams.map((t) => [t.id, t])),

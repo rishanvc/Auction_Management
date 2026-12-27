@@ -220,11 +220,18 @@ export function DrawTools({ players, draw, sale }) {
       <button className="btn btn-ghost" onClick={() => sale.show(null)} disabled={sale.busy}>
         Close
       </button>
-      {allDrawn && sale.waiting.length > 0 && (
-        <button className="btn btn-primary" onClick={sale.next} disabled={sale.busy}>
-          Next player →
-        </button>
-      )}
+      {allDrawn &&
+        (sale.emergency.length > 0 ? (
+          <button className="btn btn-alert" onClick={sale.showEmergency} disabled={sale.busy}>
+            Emergency player{sale.emergency.length > 1 && "s"} →
+          </button>
+        ) : (
+          sale.waiting.length > 0 && (
+            <button className="btn btn-primary" onClick={sale.next} disabled={sale.busy}>
+              Next player →
+            </button>
+          )
+        ))}
     </div>
   );
 }

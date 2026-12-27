@@ -6,7 +6,7 @@ export function Avatar({ player, className = "" }) {
   const [broken, setBroken] = useState(null);
   const url = player.photo_url;
   if (url && broken !== url) {
-    return <img className={`avatar ${className}`} src={url} alt="" loading="lazy" onError={() => setBroken(url)} />;
+    return <img className={`avatar ${className}`} src={url} alt="" loading="lazy" decoding="async" onError={() => setBroken(url)} />;
   }
   return (
     <div className={`avatar avatar-initials ${className}`} aria-hidden="true">
@@ -225,12 +225,13 @@ export function OfflineBanner({ offline }) {
 }
 
 /** A short message at the bottom of the screen. Returns [element to render, notify(text, kind)]. */
-/** "7/10" until the team has the players it needs, then just the number. */
+/** "7/10" until the team has the players it needs, then just the number. "11/10" in red with more than a team can have. */
 export function SquadCount({ team }) {
+  const outOf = team.over ? team.max : team.squad.length <= team.min ? team.min : 0;
   return (
     <>
-      {team.squad.length}
-      {team.min > 0 && team.squad.length <= team.min && <small className="of-min">/{team.min}</small>}
+      {team.over ? <span className="too-many">{team.squad.length}</span> : team.squad.length}
+      {outOf > 0 && <small className="of-min">/{outOf}</small>}
     </>
   );
 }

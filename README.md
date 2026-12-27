@@ -11,7 +11,7 @@ big screen, record who won and for how much, and keep every team's squad up to d
 
 | Page | Who it's for | What it shows |
 | --- | --- | --- |
-| **Live** (`/`) | The projector / big screen | Each player walks out as a football-game style card filled by their photo, with their position at the bottom (the frame is bronze, silver, gold or holographic by base price). A sale brings a gavel stamp, a price counter, confetti in the buying team's colours and a lower-third banner. Team tiles, a progress bar and a ticker of the latest signings run along the bottom. Updates by itself every 1.5 seconds. Click the frame icon for full screen. |
+| **Live** (`/`) | The projector / big screen | Opens with the league's logo and the managers' posters until the first player or iconic draw. Each player walks out as a football-game style card filled by their photo, with their position at the bottom (the frame is bronze, silver, gold or holographic by base price). A sale brings a gavel stamp, a price counter, confetti in the buying team's colours and a lower-third banner. Team tiles, a progress bar and a ticker of the latest signings run along the bottom. Updates by itself every 1.5 seconds. Click the frame icon for full screen. |
 | **Teams** (`/teams`, `/teams/1`…) | Managers and audience | Each manager's squad, with what they paid and what they have left; each team page lays the squad out on a pitch by position. |
 | **Players** (`/players`) | Anyone | Every player in the order they are called, searchable, with status (waiting / sold / unsold). |
 | **Managers** (`/manager`) | The four team managers | Sign in with their own password to see a live, view-only dashboard: the player up now and whether their budget covers the base price, who is coming up, their squad on a pitch, money left, and their rivals. |
@@ -36,6 +36,10 @@ covers the base price of the players it still needs, its tile says **Must sell a
 Any other team can buy them, but not the team that sold them. This also works on the Admin page, where a mistake can be undone.
 Iconic players count towards the 10 and can't be sold back.
 
+**No team can have more than 10 players**, its iconic player included (also in Admin → Settings). While bidding, a team with 10 shows **Team full**
+and can't buy. Until the iconic draw is done, each team keeps its last place free for an iconic player. If a team already has more than 10, its tile
+says how many are too many; sell one back.
+
 **Unsold** and **Skip** are the small buttons at the bottom right. The buttons only appear on a device that has entered the password; everyone
 else with the link just watches. Click the lock again to hide them.
 
@@ -48,8 +52,8 @@ Iconic players are not auctioned. Each one goes to a random team, for free, and 
    If the screen is locked, it asks for the admin password and then opens the draw.
 3. Click **Draw** once. The server picks a team for every iconic player, and the screen shows them one by one: about 30 seconds for four players.
    Phones and the other pages keep each result hidden until the screen has shown it. **Skip** in the top bar goes straight to the result.
-4. **Redo the draw** (needs a second click) clears it and starts again. **Next player →** carries on with the auction.
-   Both are in the top bar, with **Close**.
+4. **Redo the draw** (needs a second click) clears it and starts again. **Emergency player →**, or **Next player →**
+   if there are none, carries on. They are in the top bar, with **Close**.
 
 To undo the draw from the Admin page, use the **Iconic draw** box: **Undo** puts one player back, **Undo the whole draw** puts all of them back.
 
@@ -57,6 +61,9 @@ To undo the draw from the Admin page, use the **Iconic draw** box: **Undo** puts
 
 An emergency player is only shown in the Players list, on a red card. They never come up in the auction or the iconic draw.
 In Admin → Players, edit the player and choose **Emergency player**.
+
+They are shown after the iconic draw, before the auction starts: press **Emergency player →** on the Live screen. A red-alert animation plays and
+they stay on screen until you press **Next player →**. Without a draw, the button is on the Live screen's waiting page.
 
 ### The same workflow from the Admin page
 
@@ -80,7 +87,7 @@ Mistakes can be fixed: **All sales** on the Admin page lists every sale, and **U
   Under **Manager login**, click **Generate** then **Turn on login**, and **Copy** the details to send to that manager.
   A password is shown only once; if it's lost, set a new one. Changing it or turning the login off signs that manager out.
   Managers can only watch: sales are always recorded by the admin. The Live, Teams and Players pages stay open to anyone with the link.
-- **Settings tab**: auction title, currency symbol (₹, €, £, $…) and how many players each team needs. This is also where you **download the list** of players and their teams as CSV.
+- **Settings tab**: auction title, currency symbol (₹, €, £, $…) and how many players each team needs and can have. This is also where you **download the list** of players and their teams as CSV.
 
 ## Run it on your computer
 

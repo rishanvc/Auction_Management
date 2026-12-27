@@ -97,7 +97,9 @@ def build_state(db: Session) -> dict:
             "currency": auction.currency,
             "current_player_id": auction.current_player_id,
             "iconic_draw": auction.iconic_draw,
+            "emergency_show": auction.emergency_show,
             "squad_min": auction.squad_min,
+            "squad_max": auction.squad_max,
         },
         "teams": [
             {
@@ -213,17 +215,33 @@ def check_budget(db: Session, team: Team, price: int) -> None:
         raise HTTPException(409, f"{team.name} only has {left:,} left to spend.")
 
 
+def check_room(db: Session, team: Team) -> None:
+    """Iconic players count too, so until the draw is done each team without one keeps a place free."""
+    most = db.get(Auction, 1).squad_max
+    if not most:
+        return
+    size, iconic = db.execute(
+        select(func.count(), func.count().filter(Player.iconic)).where(Player.team_id == team.id)
+    ).one()
+    if size >= most:
+        raise HTTPException(409, f"{team.name} already has {size} players. A team can have {most} at most.")
+    to_draw = db.scalar(select(Player.id).where(Player.iconic, Player.status != "sold").limit(1))
+    if size == most - 1 and to_draw and not iconic:
+        raise HTTPException(409, f"The last place in {team.name} is kept for an iconic player.")
+
+
 def clear_sale(player: Player) -> None:
     player.status = "available"
     player.team_id = player.sold_price = player.sold_at = None
     player.skips = 0
 
 
-def put_on_screen(db: Session, player_id: int | None, iconic_draw: bool = False) -> None:
-    """One player, the iconic draw, or (with neither) the waiting screen."""
+def put_on_screen(db: Session, player_id: int | None, *, iconic_draw: bool = False, emergency_show: bool = False) -> None:
+    """One player, the iconic draw, the emergency players, or (with none of them) the waiting screen."""
     auction = db.get(Auction, 1)
     auction.current_player_id = player_id
     auction.iconic_draw = iconic_draw
+    auction.emergency_show = emergency_show
 
 
 @admin.post("/auction/show")
@@ -269,6 +287,7 @@ def sell_player(body: SellIn):
             raise HTTPException(409, f"{player.name} can't be sold below the base price of {player.base_price:,}.")
         if db.scalar(select(SellBack.id).where(SellBack.player_id == player.id, SellBack.team_id == team.id).limit(1)):
             raise HTTPException(409, f"{team.name} sold {player.name} back, so they can't buy this player again.")
+        check_room(db, team)
         check_budget(db, team, body.price)
         player.status = "sold"
         player.team_id = team.id
@@ -343,6 +362,15 @@ def redo_iconic_draw():
     return current_state()
 
 
+@admin.post("/emergency/open")
+def show_emergency_players():
+    with write() as db:
+        if not db.scalar(select(func.count()).where(Player.emergency)):
+            raise HTTPException(409, "There are no emergency players.")
+        put_on_screen(db, None, emergency_show=True)
+    return current_state()
+
+
 @admin.post("/players/{player_id}/undo")
 def undo_result(player_id: int):
     with write() as db:
@@ -374,7 +402,9 @@ def undo_sell_back(sell_back_id: int):
         player = find_player(db, record.player_id)
         if player.status == "sold":
             raise HTTPException(409, f"{player.name} already has a new team. Undo that sale first.")
-        check_budget(db, db.get(Team, record.team_id), record.price)
+        team = db.get(Team, record.team_id)
+        check_room(db, team)
+        check_budget(db, team, record.price)
         player.status, player.team_id = "sold", record.team_id
         player.sold_price, player.sold_at = record.price, record.sold_at
         if db.get(Auction, 1).current_player_id == player.id:
@@ -614,9 +644,12 @@ def remove_team_password(team_id: int):
 
 @admin.put("/settings")
 def edit_settings(body: SettingsIn):
+    if body.squad_max and body.squad_max < body.squad_min:
+        raise HTTPException(422, f"A team needs {body.squad_min} players, so the most it can have can't be {body.squad_max}.")
     with write() as db:
         auction = db.get(Auction, 1)
-        auction.title, auction.currency, auction.squad_min = body.title, body.currency, body.squad_min
+        auction.title, auction.currency = body.title, body.currency
+        auction.squad_min, auction.squad_max = body.squad_min, body.squad_max
     return current_state()
 
 

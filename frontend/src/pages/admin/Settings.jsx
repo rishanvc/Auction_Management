@@ -5,7 +5,10 @@ import { downloadCsv } from "../../format";
 
 export default function Settings({ notify }) {
   const { state, teams, counts, act } = useAuction();
-  const [form, setForm] = useState({ title: state.auction.title, currency: state.auction.currency, squad_min: state.auction.squad_min });
+  const [form, setForm] = useState(() => {
+    const { title, currency, squad_min, squad_max } = state.auction;
+    return { title, currency, squad_min, squad_max };
+  });
   const [busy, setBusy] = useState(false);
 
   async function run(work, success) {
@@ -76,6 +79,18 @@ export default function Settings({ notify }) {
             max={99}
             value={form.squad_min}
             onChange={(e) => setForm((f) => ({ ...f, squad_min: e.target.value }))}
+          />
+        </label>
+        <label className="field">
+          <span>Most players a team can have (0 = no limit)</span>
+          <input
+            className="input"
+            type="number"
+            required
+            min={0}
+            max={99}
+            value={form.squad_max}
+            onChange={(e) => setForm((f) => ({ ...f, squad_max: e.target.value }))}
           />
         </label>
         <button className="btn btn-primary" disabled={busy}>Save</button>

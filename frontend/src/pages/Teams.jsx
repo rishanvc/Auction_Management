@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useAuction } from "../store";
-import { Avatar, Loading, PositionBadge, SquadCount, TeamBadge } from "../components";
-import { money, paid, plural, shortMoney, teamStyle } from "../format";
+import { Avatar, Crest, FutCard, Loading, PositionBadge, SquadCount, TeamBadge, TrophyIcon } from "../components";
+import { useCountUp } from "../effects";
+import { money, paid, shortMoney, teamStyle } from "../format";
 import { playerLine, positionInfo, splitName } from "../football";
 
 function TeamStats({ team, currency, short = false }) {
@@ -91,39 +93,65 @@ const LINES = [
 
 /** Half a pitch, attacking upwards: halfway line at the top, our goal at the bottom. */
 function PitchLines() {
-  const line = { fill: "none", stroke: "rgba(255,255,255,0.4)", strokeWidth: 0.4 };
+  const line = { fill: "none", stroke: "rgba(255,255,255,0.62)", strokeWidth: 0.45 };
   return (
     <svg className="pitch-lines" viewBox="0 0 68 52.5" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M24.85 0 A9.15 9.15 0 0 0 43.15 0" {...line} />
-      <rect x="13.85" y="36" width="40.3" height="16.5" {...line} />
-      <rect x="24.85" y="47" width="18.3" height="5.5" {...line} />
-      <path d="M26.7 36 A9.15 9.15 0 0 1 41.3 36" {...line} />
-      <circle cx="34" cy="41.5" r="0.5" fill="rgba(255,255,255,0.5)" />
+      <rect x="2" y="1" width="64" height="50.5" {...line} />
+      <path d="M24.85 1 A9.15 9.15 0 0 0 43.15 1" {...line} />
+      <rect x="13.85" y="35.5" width="40.3" height="16" {...line} />
+      <rect x="24.85" y="46" width="18.3" height="5.5" {...line} />
+      <path d="M26.7 35.5 A9.15 9.15 0 0 1 41.3 35.5" {...line} />
+      <circle cx="34" cy="41" r="0.5" fill="rgba(255,255,255,0.7)" />
     </svg>
   );
 }
 
-export function Pitch({ team, currency }) {
+const topSigning = (squad) =>
+  squad.filter((p) => !p.iconic).reduce((best, p) => (!best || p.sold_price > best.sold_price ? p : best), null);
+
+/** The squad as cards standing on a floodlit pitch. `hot` is the player pointed at, here or in the list beside it. */
+export function Pitch({ team, currency, hot, onHot = () => {} }) {
+  const { tiers } = useAuction();
   const byLine = { GK: [], DEF: [], MID: [], FWD: [], OTHER: [] };
   for (const p of team.squad) byLine[positionInfo(p.position).line].push(p);
-  let n = 0;
+  const top = topSigning(team.squad);
+  let left = team.squad.length; // the goalkeeper's card lands first
   return (
-    <div>
+    <div style={teamStyle(team)}>
       <div className="pitch">
-        <PitchLines />
+        <div className="pitch-stands" aria-hidden="true">
+          <i className="flood" />
+          <i className="flood is-right" />
+        </div>
+        <div className="turf">
+          <PitchLines />
+        </div>
+        <div className="pitch-glow" aria-hidden="true" />
         {LINES.map(([key, label]) => (
-          <div key={key} className="pitch-row">
+          <div key={key} className={`pitch-row is-${key.toLowerCase()}`} style={{ "--n": Math.max(3, byLine[key].length) }}>
             {byLine[key].length === 0 ? (
               <span className="pitch-empty">{label}</span>
             ) : (
-              byLine[key].map((p) => (
-                <div key={p.id} className="pitch-player" style={{ "--i": n++ }}>
-                  <Avatar player={p} />
-                  <PositionBadge position={p.position} />
-                  <b>{splitName(p.name).last}</b>
-                  <small>{paid(p, currency, shortMoney)}</small>
-                </div>
-              ))
+              byLine[key].map((p) => {
+                const { first, last } = splitName(p.name);
+                return (
+                  <div
+                    key={p.id}
+                    className={`pitch-player ${p.id === top?.id ? "is-top" : ""} ${p.iconic ? "is-iconic" : ""} ${p.id === hot ? "is-hot" : ""}`}
+                    style={{ "--i": --left }}
+                    onMouseEnter={() => onHot(p.id)}
+                    onMouseLeave={() => onHot(null)}
+                  >
+                    <i className="pitch-ring" />
+                    <FutCard player={p} tier={tiers[p.id]} />
+                    <span className="pitch-price">{paid(p, currency, shortMoney)}</span>
+                    <b className="pitch-name">
+                      {first && <small>{first}</small>}
+                      {last}
+                    </b>
+                  </div>
+                );
+              })
             )}
           </div>
         ))}
@@ -142,9 +170,108 @@ export function Pitch({ team, currency }) {
   );
 }
 
+/** Counts up from zero when the page opens, and from the old number when it changes. */
+function Counter({ value, format }) {
+  const [range, setRange] = useState({ from: 0, to: value });
+  if (range.to !== value) setRange({ from: range.to, to: value });
+  return format(useCountUp(range.to, range.from, true, 1300));
+}
+
+function TeamHero({ team, currency }) {
+  const places = Math.max(team.min, team.squad.length);
+  const used = team.budget ? Math.min(100, (team.spent / team.budget) * 100) : 0;
+  return (
+    <header className="squad-hero">
+      <div className="squad-hero-back" aria-hidden="true">
+        <Crest team={team} />
+        <i />
+        <i />
+      </div>
+      <div className="squad-hero-photo">
+        <TeamBadge team={team} className="crest-xl" />
+      </div>
+      <div className="squad-hero-name">
+        <h1>{team.name}</h1>
+        <div>Manager · {team.manager}</div>
+      </div>
+      <div className="squad-hero-stats">
+        <dl>
+          <div>
+            <dt>Players</dt>
+            <dd><SquadCount team={team} /></dd>
+          </div>
+          <div>
+            <dt>Spent</dt>
+            <dd><Counter value={team.spent} format={(n) => money(n, currency)} /></dd>
+          </div>
+          {team.budget != null && (
+            <div className="is-left">
+              <dt>Left</dt>
+              <dd><Counter value={team.left} format={(n) => money(n, currency)} /></dd>
+            </div>
+          )}
+        </dl>
+        {places > 0 && (
+          <div className="squad-pips" aria-hidden="true">
+            {Array.from({ length: places }, (_, i) => (
+              <i key={i} className={i < team.squad.length ? "is-on" : ""} style={{ "--i": i }} />
+            ))}
+          </div>
+        )}
+        {team.budget > 0 && (
+          <div className="squad-money" title={`${Math.round(used)}% of the budget used`}>
+            <span style={{ width: `${used}%` }} />
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}
+
+/** Every signing on a bar as long as its price. */
+function Signings({ team, currency, hot, onHot }) {
+  const top = topSigning(team.squad);
+  return (
+    <section className="signings">
+      <h3>
+        Squad <span className="count">{team.squad.length}</span>
+      </h3>
+      {team.squad.length === 0 ? (
+        <p className="muted empty">{team.manager} hasn't signed anyone yet.</p>
+      ) : (
+        <ol style={{ "--count": team.squad.length }}>
+          {team.squad.map((p, i) => (
+            <li
+              key={p.id}
+              className={`signing ${p.id === top?.id ? "is-top" : ""} ${p.iconic ? "is-iconic" : ""} ${p.id === hot ? "is-hot" : ""}`}
+              style={{ "--i": i, "--share": p.iconic || !top?.sold_price ? 1 : p.sold_price / top.sold_price }}
+              onMouseEnter={() => onHot(p.id)}
+              onMouseLeave={() => onHot(null)}
+            >
+              <Avatar player={p} />
+              <div className="signing-name">
+                <b>{p.name}</b>
+                <small>{[playerLine(p), !p.iconic && `Base ${money(p.base_price, currency)}`].filter(Boolean).join(" · ")}</small>
+              </div>
+              {p.id === top?.id && (
+                <span className="signing-top">
+                  <TrophyIcon /> Top signing
+                </span>
+              )}
+              <PositionBadge position={p.position} />
+              <strong>{paid(p, currency)}</strong>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 export function TeamPage() {
   const { teamId } = useParams();
   const { state, teamById } = useAuction();
+  const [hot, setHot] = useState(null);
   if (!state) return <Loading />;
   const team = teamById[Number(teamId)];
   if (!team) {
@@ -156,78 +283,15 @@ export function TeamPage() {
     );
   }
   const currency = state.auction.currency;
-  const top = team.squad.filter((p) => !p.iconic).reduce((best, p) => (!best || p.sold_price > best.sold_price ? p : best), null);
   return (
-    <main className="page page-wide" style={teamStyle(team)}>
+    <main key={team.id} className="page page-wide team-page" style={teamStyle(team)}>
       <Link to="/teams" className="back-link">
         ← All teams
       </Link>
-      <header className="team-hero">
-        <TeamBadge team={team} className="crest-xl" />
-        <div>
-          <h1>{team.name}</h1>
-          <div className="team-hero-manager">Manager · {team.manager}</div>
-        </div>
-        <TeamStats team={team} currency={currency} />
-      </header>
-
+      <TeamHero team={team} currency={currency} />
       <div className="team-layout">
-        <Pitch team={team} currency={currency} />
-        <section className="panel">
-          <div className="panel-head">
-            <h3>
-              Squad <span className="count">{team.squad.length}</span>
-            </h3>
-            {top && (
-              <span className="muted small">
-                Top signing: <b>{top.name}</b> · {money(top.sold_price, currency)}
-              </span>
-            )}
-          </div>
-          {team.squad.length === 0 ? (
-            <p className="muted empty">{team.manager} hasn't signed anyone yet.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Player</th>
-                    <th>Pos</th>
-                    <th className="num">Base</th>
-                    <th className="num">Bought for</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {team.squad.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <div className="cell-player">
-                          <Avatar player={p} className="avatar-sm" />
-                          <div>
-                            {p.name}
-                            <small className="muted block">{playerLine(p)}</small>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <PositionBadge position={p.position} />
-                      </td>
-                      <td className="num muted">{p.iconic ? "—" : money(p.base_price, currency)}</td>
-                      <td className="num">
-                        <b>{paid(p, currency)}</b>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {team.budget != null && (
-            <p className="muted small">
-              {plural(team.squad.length, "player")} · {money(team.spent, currency)} of {money(team.budget, currency)} used
-            </p>
-          )}
-        </section>
+        <Pitch team={team} currency={currency} hot={hot} onHot={setHot} />
+        <Signings team={team} currency={currency} hot={hot} onHot={setHot} />
       </div>
     </main>
   );

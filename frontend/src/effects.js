@@ -92,6 +92,13 @@ export function launchBurst(x, y, colors, count = 110) {
   );
 }
 
+/** The same, from the middle of an element. */
+export function burstAt(el, colors, count) {
+  if (!el) return;
+  const { left, width, top, height } = el.getBoundingClientRect();
+  launchBurst(left + width / 2, top + height / 2, colors, count);
+}
+
 /** Counts from `from` up to `target` with an ease-out, when `run` is true. */
 export function useCountUp(target, from, run, duration = 1600) {
   const [value, setValue] = useState(run ? from : target);

@@ -118,9 +118,10 @@ export function SellBackPlayers({ team, currency, busy, onSell }) {
 }
 
 function SellForm({ sale, player, currency, onSellBack }) {
-  const { team, price, setPrice, amount, priceOk, overBudget, barred, belowBase, canSell, sell } = sale;
+  const { team, price, setPrice, amount, priceOk, overBudget, barred, full, belowBase, canSell, sell } = sale;
   let hint = "";
   if (barred) hint = "They sold this player back, so they can't buy again";
+  else if (full) hint = team.fullWhy;
   else if (price && !priceOk) hint = "That isn't an amount";
   else if (belowBase) hint = `Must be ${money(player.base_price, currency)} or more`;
   else if (overBudget) hint = `Only ${money(team.left, currency)} left`;
@@ -132,7 +133,7 @@ function SellForm({ sale, player, currency, onSellBack }) {
         <small>Sell {player.name} to</small>
         <b>{team.name}</b>
       </div>
-      {!barred && (
+      {!barred && !full && (
         <div className="sell-row">
           <label className="price-input">
             {currency && <span>{currency}</span>}
@@ -151,11 +152,11 @@ function SellForm({ sale, player, currency, onSellBack }) {
           </button>
         </div>
       )}
-      <small className={`sell-hint ${barred || (price && !priceOk) || belowBase || overBudget ? "error-text" : ""}`} role="status">
+      <small className={`sell-hint ${barred || full || (price && !priceOk) || belowBase || overBudget ? "error-text" : ""}`} role="status">
         {hint}
       </small>
       {team.canGive.length > 0 && (
-        <button type="button" className={`btn btn-small ${overBudget || team.mustSell ? "btn-gold" : "btn-ghost"}`} onClick={onSellBack}>
+        <button type="button" className={`btn btn-small ${overBudget || full || team.warning ? "btn-gold" : "btn-ghost"}`} onClick={onSellBack}>
           Sell back a player
         </button>
       )}
@@ -197,7 +198,7 @@ export function ConfirmButton({ label, sureLabel, onConfirm, disabled, small }) 
 
 /** After a result, or between players: bring up the next one. */
 export function NextActions({ sale, player }) {
-  const { busy, waiting, unsold, next, show, undo, requeueUnsold } = sale;
+  const { busy, waiting, unsold, emergency, next, show, undo, requeueUnsold, showEmergency } = sale;
   return (
     <div className="next-actions">
       {waiting.length > 0 ? (
@@ -221,6 +222,11 @@ export function NextActions({ sale, player }) {
       {!player && sale.toDraw > 0 && (
         <button className="btn btn-gold btn-next" onClick={sale.openIconic} disabled={busy}>
           Iconic draw
+        </button>
+      )}
+      {!player && !sale.toDraw && emergency.length > 0 && (
+        <button className="btn btn-alert btn-next" onClick={showEmergency} disabled={busy}>
+          Emergency player{emergency.length > 1 && "s"}
         </button>
       )}
       {player?.status === "sold" && (

@@ -3,9 +3,14 @@ import { Link } from "react-router";
 import { useAuction } from "../store";
 import { api, useToken } from "../api";
 import { useAuctioneer } from "../auctioneer";
+import { Arena, PositionPitch } from "./Arena";
+import EmergencyShow from "./EmergencyShow";
+import Finale, { Fireworks } from "./Finale";
+import Opening from "./Opening";
 import IconicDraw, { DrawTools } from "./IconicDraw";
 import { ControlsSignIn, NextActions, NoBidActions, TeamPopup } from "./LiveControls";
 import {
+  Avatar,
   ExpandIcon,
   FutCard,
   GavelIcon,
@@ -13,36 +18,39 @@ import {
   Loading,
   LockIcon,
   PositionBadge,
+  SoccerBall,
   SquadCount,
   TeamBadge,
-  TrophyIcon,
   useToast,
 } from "../components";
 import { useLitTeam } from "../draw";
 import { money, paid, plural, shortMoney, teamStyle } from "../format";
 import { positionInfo, splitName } from "../football";
-import { launchConfetti, useCountUp } from "../effects";
+import { launchBurst, launchConfetti, useCountUp } from "../effects";
 
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen?.().catch(() => {});
 }
 
-/** `drawing`: the iconic draw is on screen, so the auction's own numbers step aside. */
-function BroadcastBar({ counts, current, controlsOn, toggleControls, openIconic, drawing, children }) {
+/** `plain`: the auction hasn't started or is over, or the iconic draw or the emergency players are on screen, so the auction's own numbers step aside. */
+function BroadcastBar({ counts, current, controlsOn, toggleControls, openIconic, plain, children }) {
   const done = counts.sold + counts.unsold;
   const remaining = counts.available - (current?.status === "available" ? 1 : 0); // still to come after this player
   const pct = counts.total ? (done / counts.total) * 100 : 0;
   return (
     <div className="broadcast-bar">
       <span className="live-pill">Live</span>
-      {drawing ? (
+      {plain ? (
         <span className="bar-space" />
       ) : (
         <>
           <span className="bar-left"><b>{remaining}</b> remaining</span>
           <div className="bar-progress" title={`${done} of ${counts.total} done`}>
             <span style={{ width: `${pct}%` }} />
+            <i style={{ left: `min(${pct}%, 100% - 10px)`, rotate: `${pct * 22}deg` }}>
+              <SoccerBall />
+            </i>
           </div>
           <div className="bar-stats">
             <span><b>{counts.sold}</b> sold</span>
@@ -98,14 +106,45 @@ function SoldBand({ player, team, currency, live }) {
   );
 }
 
+// These times are also in styles.css: the "drop-in" landing, and .sold-hit.
+const LAND_MS = 680;
+const HIT_MS = 1150;
+
+/** The hammer falls: the whole screen for a moment, in the buyer's colour. */
+function SoldHit() {
+  return (
+    <div className="sold-hit" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <b>
+        <GavelIcon />
+        Sold
+      </b>
+    </div>
+  );
+}
+
 /** `sale` is set only on the auctioneer's device. */
 function Spotlight({ player, team, tier, currency, sale }) {
   const lastStatus = useRef(player.status);
   const [moment, setMoment] = useState(false); // a result that happened while this screen watched
   const latestTeam = useRef(team);
   latestTeam.current = team;
+  const card = useRef(null);
 
-  // The result comes in: flash and confetti, once.
+  // Sparks as the card of a new player lands.
+  useEffect(() => {
+    if (player.status !== "available") return;
+    const timer = setTimeout(() => {
+      const { left, width, bottom } = card.current.getBoundingClientRect();
+      launchBurst(left + width / 2, bottom, ["#ffd23f", "#ffffff", "#ffe9a8"], 80);
+    }, LAND_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The result comes in: the hammer, confetti, and sparks on the buyer's box, once.
   useEffect(() => {
     const before = lastStatus.current;
     lastStatus.current = player.status;
@@ -117,8 +156,15 @@ function Spotlight({ player, team, tier, currency, sale }) {
     const buyer = latestTeam.current;
     setMoment(true);
     if (player.status === "sold" && buyer) launchConfetti([buyer.color, "#ffffff", "#ffc940", buyer.color]);
-    const timer = setTimeout(() => setMoment(false), 2200);
-    return () => clearTimeout(timer);
+    const sparks = setTimeout(() => {
+      const box = buyer && document.querySelector(`[data-team="${buyer.id}"]`)?.getBoundingClientRect();
+      if (box && player.status === "sold") launchBurst(box.left + box.width / 2, box.top + box.height / 2, [buyer.color, "#ffffff", "#ffc940"], 120);
+    }, HIT_MS);
+    const timer = setTimeout(() => setMoment(false), 2600);
+    return () => {
+      clearTimeout(sparks);
+      clearTimeout(timer);
+    };
   }, [player.status]);
 
   const { first, last } = splitName(player.name);
@@ -127,9 +173,16 @@ function Spotlight({ player, team, tier, currency, sale }) {
   let i = 0; // stagger order for the info column
 
   return (
-    <div className={`stage ${unsold ? "is-unsold" : ""} ${moment ? "is-moment" : ""}`} style={teamStyle(team)}>
+    <div className={`stage ${sold ? "is-sold" : ""} ${unsold ? "is-unsold" : ""} ${moment ? "is-moment" : ""}`} style={teamStyle(team)}>
       {moment && sold && <div className="moment-flash" />}
-      <div className={`card-slot tier-${tier}`}>
+      {moment && sold && <SoldHit />}
+      {!sold && !unsold && <PositionPitch position={player.position} />}
+      <div className={`card-slot tier-${tier}`} ref={card}>
+        <div className="card-beam" />
+        <div className="card-ground">
+          <i className="shock" />
+          <i className="shock" />
+        </div>
         <div className="reveal-burst" />
         <div className="card-float">
           <FutCard player={player} tier={tier} />
@@ -141,8 +194,7 @@ function Spotlight({ player, team, tier, currency, sale }) {
       <div className="spot-info">
         <div className="spot-tags" style={{ "--i": i++ }}>
           <PositionBadge position={player.position} />
-          {/* While bidding, the full position has its own box below. */}
-          {player.status !== "available" && player.position.toUpperCase() !== positionInfo(player.position).code && player.position}
+          {player.position.toUpperCase() !== positionInfo(player.position).code && player.position}
         </div>
         <h1 className="spot-name" style={{ "--i": i++ }}>
           {first && <span className="first">{first}</span>}
@@ -158,12 +210,14 @@ function Spotlight({ player, team, tier, currency, sale }) {
           </div>
         ) : (
           <>
-            <dl className="spot-facts" style={{ "--i": i++ }}>
-              {player.position && <Fact label="Position" value={player.position} />}
-              {player.age != null && <Fact label="Age" value={player.age} />}
-            </dl>
+            {player.age != null && (
+              <dl className="spot-facts" style={{ "--i": i++ }}>
+                <Fact label="Age" value={player.age} />
+              </dl>
+            )}
             <div style={{ "--i": i++ }}>
               <div className="price-tag">
+                <i className="coin" />
                 <small>Base price</small>
                 <b>{money(player.base_price, currency)}</b>
               </div>
@@ -196,39 +250,16 @@ function Waiting({ state, counts, teams, teamById, sale }) {
   const sold = state.players.filter((p) => p.status === "sold" && !p.iconic);
   const spent = sold.reduce((sum, p) => sum + p.sold_price, 0);
   const record = sold.reduce((best, p) => (!best || p.sold_price > best.sold_price ? p : best), null);
-  const noneLeft = counts.available === 0 && counts.unsold === 0;
-  const done = counts.total > 0 && noneLeft && !counts.toDraw;
-  const onlyDraw = noneLeft && counts.toDraw > 0;
+  const onlyDraw = counts.available === 0 && counts.unsold === 0 && counts.toDraw > 0;
   const toDraw = counts.toDraw > 0 && `${plural(counts.toDraw, "iconic player")} to draw`;
-
-  if (done) {
-    const ranked = [...teams].sort((a, b) => b.squad.length - a.squad.length || b.spent - a.spent);
-    return (
-      <div className="stage is-empty">
-        <div className="waiting finale">
-          <TrophyIcon className="trophy" />
-          <div className="waiting-title">Auction complete</div>
-          <p className="waiting-sub">
-            {plural(counts.sold, "player")} signed · {money(spent, currency)} spent
-          </p>
-          <div className="leaderboard stagger">
-            {ranked.map((team, n) => (
-              <Link key={team.id} to={`/teams/${team.id}`} className="leader" style={{ ...teamStyle(team), "--i": n }}>
-                <TeamBadge team={team} className="crest-lg" />
-                <b>{team.name}</b>
-                <span>{plural(team.squad.length, "player")} · {shortMoney(team.spent, currency)}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="stage is-empty">
       <div className="waiting">
-        <LeagueLogo title={state.auction.title} />
+        <div className="waiting-logo">
+          <i className="rays" />
+          <LeagueLogo title={state.auction.title} />
+        </div>
         <div className="waiting-text">
           <div className="waiting-title">{onlyDraw ? "Iconic draw" : counts.total === 0 ? "Squads loading" : "Next player"}</div>
           <p className="waiting-sub">
@@ -269,12 +300,13 @@ function Waiting({ state, counts, teams, teamById, sale }) {
 /**
  * For viewers a tile links to the team's page. For the auctioneer it's a button: it picks the buyer
  * while bidding on `player`, and otherwise opens the team's players to sell one back.
+ * `grand`: the auction is over, so the tiles are bigger and show every player's face.
  */
-function TeamStrip({ teams, currency, highlight, draw: { scene, landed }, sale, player }) {
+function TeamStrip({ teams, currency, highlight, draw: { scene, landed }, sale, player, grand }) {
   const spinning = scene?.phase === "spin";
   return (
-    <div className={`team-strip ${spinning ? "is-spinning" : ""}`}>
-      {teams.map((team) => {
+    <div className={`team-strip ${spinning ? "is-spinning" : ""} ${grand ? "is-grand" : ""}`}>
+      {teams.map((team, n) => {
         const used = team.budget ? Math.min(100, (team.spent / team.budget) * 100) : null;
         const buying = sale && player;
         const opens = buying || (sale && !scene && team.canGive.length > 0);
@@ -288,11 +320,11 @@ function TeamStrip({ teams, currency, highlight, draw: { scene, landed }, sale, 
           team.id === landed && "is-landed",
           spinning && !scene.teamIds.includes(team.id) && "is-out",
           picked && "is-picked",
-          buying && (!sale.canAfford(team) || sale.isBarred(team)) && "is-over",
+          buying && (!sale.canAfford(team) || sale.isBarred(team) || team.full) && "is-over",
         ];
-        const flag = player?.barred.includes(team.id) ? "Can't buy again" : team.mustSell && "Must sell a player";
+        const flag = player?.barred.includes(team.id) ? "Can't buy again" : team.warning || (player && team.full && "Team full");
         return (
-          <div key={team.id} data-team={team.id} className={`tile-slot ${picked ? "is-open" : ""}`} style={teamStyle(team)}>
+          <div key={team.id} data-team={team.id} className={`tile-slot ${picked ? "is-open" : ""}`} style={{ ...teamStyle(team), "--i": n }}>
             <Tile className={["team-tile", ...look].filter(Boolean).join(" ")} {...(action || {})}>
               <TeamBadge team={team} className="crest-md" />
               <div className="tile-name">{team.name}</div>
@@ -301,6 +333,15 @@ function TeamStrip({ teams, currency, highlight, draw: { scene, landed }, sale, 
                 <span>{team.squad.length === 1 ? "Player" : "Players"}</span>
               </div>
               <div className="tile-manager">{team.manager}</div>
+              {grand && (
+                <div className="tile-faces" style={{ "--across": Math.max(5, Math.ceil(team.squad.length / 2)) }} aria-hidden="true">
+                  {team.squad.map((p, k) => (
+                    <span key={p.id} style={{ "--k": k }}>
+                      <Avatar player={p} />
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="tile-money">
                 <span>
                   <b>{shortMoney(team.spent, currency)}</b> spent
@@ -368,7 +409,7 @@ function Ticker({ state, teamById }) {
 const CONTROLS_KEY = "auction-live-controls";
 
 export default function Display() {
-  const { state, current, teams, teamById, counts, tiers, iconic, draw } = useAuction();
+  const { state, current, teams, teamById, counts, tiers, iconic, emergency, draw } = useAuction();
   const litTeam = useLitTeam(draw.scene);
   const [toast, notify] = useToast();
   const token = useToken("admin");
@@ -415,17 +456,41 @@ export default function Display() {
   const currency = state.auction.currency;
   const controls = controlsOn ? sale : null;
   const drawing = !current && draw.open && iconic.length > 0;
+  const alert = !current && state.auction.emergency_show && emergency.length > 0;
+  const finished = !current && !drawing && !alert && counts.total > 0 && !counts.available && !counts.unsold && !counts.toDraw;
+  // Nobody has a player yet: the auction hasn't started.
+  const opening = !current && !drawing && !alert && counts.total > 0 && !counts.unsold && teams.every((t) => !t.squad.length);
   return (
     <main className="display">
+      {!drawing && !alert && (
+        <Arena
+          team={current?.status === "sold" ? teamById[current.team_id] : null}
+          dark={current?.status === "unsold"}
+          cue={finished ? "end" : current?.id}
+        />
+      )}
+      {finished && <Fireworks colors={teams.map((t) => t.color)} />}
       <BroadcastBar
         counts={counts}
         current={current}
         openIconic={counts.toDraw > 0 && !draw.open && (current || !controls) ? openIconic : null}
         controlsOn={controlsOn}
         toggleControls={toggleControls}
-        drawing={drawing}
+        plain={drawing || alert || finished || opening}
       >
         {drawing && controls && <DrawTools players={iconic} draw={draw} sale={controls} />}
+        {alert && controls && (
+          <div className="draw-tools">
+            <button className="btn btn-ghost" onClick={() => controls.show(null)} disabled={controls.busy}>
+              Close
+            </button>
+            {controls.waiting.length > 0 && (
+              <button className="btn btn-primary" onClick={controls.next} disabled={controls.busy}>
+                Next player →
+              </button>
+            )}
+          </div>
+        )}
       </BroadcastBar>
       {signIn != null && !token && (
         <ControlsSignIn
@@ -449,17 +514,38 @@ export default function Display() {
         />
       ) : drawing ? (
         <IconicDraw players={iconic} teamById={teamById} draw={draw} litTeam={litTeam} sale={controls} />
+      ) : alert ? (
+        <EmergencyShow players={emergency} tiers={tiers} />
+      ) : finished ? (
+        <Finale
+          teams={teams}
+          signed={counts.sold}
+          spent={state.players.reduce((sum, p) => sum + (p.status === "sold" && !p.iconic ? p.sold_price : 0), 0)}
+          currency={currency}
+        />
+      ) : opening ? (
+        <Opening
+          title={state.auction.title}
+          teams={teams}
+          players={counts.total}
+          iconic={counts.toDraw}
+          currency={currency}
+          sale={controls}
+        />
       ) : (
         <Waiting state={state} counts={counts} teams={teams} teamById={teamById} sale={controls} />
       )}
-      <TeamStrip
-        teams={teams}
-        currency={currency}
-        highlight={current?.status === "sold" ? current.team_id : litTeam}
-        draw={draw}
-        sale={controls}
-        player={current?.status === "available" ? current : null}
-      />
+      {!opening && (
+        <TeamStrip
+          teams={teams}
+          currency={currency}
+          highlight={current?.status === "sold" ? current.team_id : litTeam}
+          draw={draw}
+          sale={controls}
+          player={current?.status === "available" ? current : null}
+          grand={finished}
+        />
+      )}
       <Ticker state={state} teamById={teamById} />
       {toast}
     </main>

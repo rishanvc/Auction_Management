@@ -86,7 +86,9 @@ class Auction(Base):
     currency: Mapped[str] = mapped_column(String(8), default="")
     current_player_id: Mapped[int | None]
     iconic_draw: Mapped[bool] = mapped_column(default=False, server_default=false())  # the draw is on screen
+    emergency_show: Mapped[bool] = mapped_column(default=False, server_default=false())  # so are the emergency players
     squad_min: Mapped[int] = mapped_column(default=10, server_default="10")  # players each team needs; 0 = no minimum
+    squad_max: Mapped[int] = mapped_column(default=10, server_default="10")  # the most a team can have; 0 = no maximum
 
 
 DEFAULT_TEAMS = [("#D3222F", 1), ("#1D4FD7", 2), ("#F5B800", 3), ("#6C2BA8", 4)]
@@ -102,7 +104,12 @@ NEW_COLUMNS = {
         "turn": "INTEGER",
         "skips": "INTEGER NOT NULL DEFAULT 0",
     },
-    "auction": {"iconic_draw": "BOOLEAN NOT NULL DEFAULT FALSE", "squad_min": "INTEGER NOT NULL DEFAULT 10"},
+    "auction": {
+        "iconic_draw": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "emergency_show": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "squad_min": "INTEGER NOT NULL DEFAULT 10",
+        "squad_max": "INTEGER NOT NULL DEFAULT 10",
+    },
 }
 
 

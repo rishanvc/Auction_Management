@@ -8,7 +8,7 @@ import { money, parseAmount } from "./format";
  * `say(text, kind, error)` reports results; `enabled` turns the keyboard shortcuts on.
  */
 export function useAuctioneer({ enabled = true, say }) {
-  const { current = null, teams = [], teamById = {}, pool = [], counts, state, act } = useAuction();
+  const { current = null, teams = [], teamById = {}, pool = [], emergency = [], counts, state, act } = useAuction();
   const [price, setPrice] = useState("");
   const [teamId, setTeamId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,8 @@ export function useAuctioneer({ enabled = true, say }) {
   const belowBase = Boolean(current && priceOk && amount < current.base_price);
   const isBarred = (t) => Boolean(bidding && t && current.barred.includes(t.id)); // it sold this player back
   const barred = isBarred(team);
-  const canSell = Boolean(bidding && priceOk && team && !belowBase && !overBudget && !barred && !busy);
+  const full = Boolean(bidding && team?.full); // no place left in the team
+  const canSell = Boolean(bidding && priceOk && team && !belowBase && !overBudget && !barred && !full && !busy);
   const waiting = pool.filter((p) => p.status === "available" && p.id !== current?.id);
   const unsold = pool.filter((p) => p.status === "unsold" && p.id !== current?.id);
 
@@ -68,6 +69,7 @@ export function useAuctioneer({ enabled = true, say }) {
     );
   const undoSellBack = (record) => run(() => act(`/sell-backs/${record.id}/undo`), "Undone. The player is back in the team");
   const openIconic = () => run(() => act("/iconic/open"));
+  const showEmergency = () => run(() => act("/emergency/open"));
   const drawIconic = () => run(() => act("/iconic/draw"));
   const redoIconic = () => run(() => act("/iconic/redo"));
   const markUnsold = () =>
@@ -102,8 +104,8 @@ export function useAuctioneer({ enabled = true, say }) {
   }, []);
 
   return {
-    price, setPrice, amount, priceOk, teamId, setTeamId, team, canAfford, overBudget, isBarred, barred, belowBase, canSell, busy, bidding,
-    waiting, unsold, cancel, sell, next, show, undo, markUnsold, requeueUnsold, sellBack, undoSellBack,
+    price, setPrice, amount, priceOk, teamId, setTeamId, team, canAfford, overBudget, isBarred, barred, full, belowBase, canSell, busy, bidding,
+    waiting, unsold, cancel, sell, next, show, undo, markUnsold, requeueUnsold, sellBack, undoSellBack, emergency, showEmergency,
     toDraw: counts?.toDraw ?? 0, openIconic, drawIconic, redoIconic, undoIconic,
   };
 }
